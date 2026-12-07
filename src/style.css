@@ -2159,7 +2159,9 @@ body.touch-active.in-battle .touch-layer {
 .stage-wrap {
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   max-width: 177.78vh;
+  max-width: 177.78dvh;
   max-height: 56.25vw;
   border-radius: 0;
   box-shadow: 0 0 60px rgba(0, 0, 0, 0.85);
@@ -3562,4 +3564,573 @@ body.touch-active.in-battle .touch-layer .joystick-zone {
   border-color: var(--diff-color, #38bdf8);
   color: #0f172a;
   box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
+}
+
+/* ================================================================
+   手机横屏专项适配（适配 360px~540px 视口高度，覆盖标题/大厅/选角/战斗）
+   ================================================================ */
+@media (max-height: 540px), (max-width: 960px) and (orientation: landscape) {
+  html,
+  body {
+    height: 100%;
+    height: 100dvh;
+  }
+
+  .overlay-screen {
+    padding: max(6px, env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px))
+      max(6px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
+  }
+
+  /* ── 1. 标题页 (#titleScreen) ── */
+  #titleScreen.title-screen {
+    padding: max(10px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
+      max(48px, calc(44px + env(safe-area-inset-bottom, 0px))) max(16px, env(safe-area-inset-left, 0px));
+  }
+
+  #titleScreen .title-ribbon {
+    font-size: 10px;
+    letter-spacing: 1.5px;
+    padding: 3px 12px;
+    margin-bottom: 8px;
+  }
+
+  #titleScreen .hero-logo {
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+
+  #titleScreen .hero-logo-cn {
+    font-size: clamp(28px, 9.5dvh, 48px);
+    letter-spacing: 2px;
+    -webkit-text-stroke: 2px var(--ink);
+    text-wrap: balance;
+  }
+
+  #titleScreen .hero-logo-en {
+    font-size: 11px;
+    letter-spacing: 4px;
+    padding: 2px 12px;
+  }
+
+  #titleScreen .hero-tagline {
+    font-size: 12px;
+    padding: 3px 12px;
+    margin-top: 2px;
+    margin-bottom: 12px;
+  }
+
+  #titleScreen .hero-cta-wrap {
+    gap: 6px;
+  }
+
+  #titleScreen .press-start-btn {
+    min-width: 210px;
+    min-height: 48px;
+    padding: 8px 30px;
+    border-width: 3px;
+    box-shadow: 6px 6px 0 var(--ink);
+  }
+
+  #titleScreen .press-start-text {
+    font-size: 20px;
+    letter-spacing: 3px;
+  }
+
+  #titleScreen .press-start-sub {
+    font-size: 9px;
+    letter-spacing: 2px;
+  }
+
+  #titleScreen .hero-key-hint {
+    font-size: 11px;
+    padding: 3px 10px;
+  }
+
+  #titleScreen .title-footer {
+    left: max(12px, env(safe-area-inset-left, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
+    bottom: max(6px, env(safe-area-inset-bottom, 0px));
+    padding: 4px 12px;
+    gap: 8px;
+  }
+
+  #titleScreen .title-ver {
+    font-size: 10px;
+    padding: 2px 8px;
+  }
+
+  #titleScreen .title-footer-actions .pill-btn {
+    padding: 5px 10px;
+    font-size: 11px;
+    min-height: 32px;
+  }
+
+  /* ── 2. 模式选择大厅 (#homeScreen) ── */
+  #homeScreen .hub-shell {
+    padding: max(6px, env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px))
+      max(6px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
+    gap: 8px;
+    height: 100%;
+  }
+
+  #homeScreen .hub-topbar {
+    padding: 5px 8px;
+    gap: 6px;
+    border-radius: 12px;
+    flex-wrap: nowrap;
+    overflow: visible;
+  }
+
+  #homeScreen .hub-brand {
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  #homeScreen .hub-back-btn {
+    padding: 4px 8px;
+    font-size: 10.5px;
+    min-height: 28px;
+    white-space: nowrap;
+  }
+
+  #homeScreen .hub-brand-cn,
+  #homeScreen .hub-brand-en {
+    display: none;
+  }
+
+  #homeScreen .hub-level-wrap {
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  #homeScreen .hub-level-badge {
+    font-size: 10.5px;
+    padding: 2px 6px;
+  }
+
+  #homeScreen .hub-exp-bar {
+    width: 48px;
+    height: 7px;
+  }
+
+  #homeScreen .hub-exp-text {
+    display: none;
+  }
+
+  #homeScreen .hub-difficulty-wrap {
+    gap: 3px;
+    padding: 2px 5px;
+    flex-shrink: 0;
+  }
+
+  #homeScreen .hub-diff-label {
+    display: none;
+  }
+
+  #homeScreen .diff-tab {
+    font-size: 10px;
+    padding: 3px 6px;
+    min-height: 26px;
+    white-space: nowrap;
+  }
+
+  #homeScreen .hub-top-actions {
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  #homeScreen .hub-top-actions .pill-btn {
+    padding: 4px 7px;
+    font-size: 10px;
+    min-height: 28px;
+    white-space: nowrap;
+  }
+
+  #homeScreen .hub-grid {
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  #homeScreen .poster-card {
+    padding: 10px;
+    border-radius: 14px;
+    min-height: 0;
+    justify-content: space-between;
+  }
+
+  #homeScreen .poster-bg-num {
+    font-size: 38px;
+    top: 4px;
+    right: 8px;
+  }
+
+  #homeScreen .poster-badge {
+    font-size: 9.5px;
+    padding: 2px 7px;
+  }
+
+  #homeScreen .poster-kicker {
+    font-size: 9px;
+    letter-spacing: 1px;
+  }
+
+  #homeScreen .poster-title {
+    font-size: 17px;
+    margin: 2px 0;
+  }
+
+  #homeScreen .poster-desc {
+    font-size: 10.5px;
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  #homeScreen .poster-cta {
+    padding: 5px 10px;
+    font-size: 11px;
+    min-height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #homeScreen .hub-footer {
+    font-size: 10px;
+    padding: 3px 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ── 3. 双人立绘选角界面 (#cpuScreen) ── */
+  #cpuScreen .cs-shell {
+    padding: max(5px, env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px))
+      max(5px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
+    gap: 5px;
+  }
+
+  #cpuScreen .cs-topbar {
+    padding: 4px 8px;
+    gap: 6px;
+    border-radius: 12px;
+    flex-wrap: nowrap;
+  }
+
+  #cpuScreen .cs-top-left {
+    gap: 6px;
+  }
+
+  #cpuScreen .cs-back-btn {
+    padding: 4px 8px;
+    font-size: 10.5px;
+    min-height: 28px;
+    white-space: nowrap;
+  }
+
+  #cpuScreen .cs-title-group {
+    display: none;
+  }
+
+  #cpuScreen .cs-controls {
+    gap: 6px;
+    flex-wrap: nowrap;
+    overflow: visible;
+    min-width: 0;
+    justify-content: flex-end;
+  }
+
+  #cpuScreen .submode-tabs,
+  #cpuScreen .stage-tabs {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+
+  #cpuScreen .submode-tab,
+  #cpuScreen .stage-tab {
+    padding: 3px 6.5px;
+    font-size: 10px;
+    min-height: 26px;
+    white-space: nowrap;
+  }
+
+  #cpuScreen .stage-label {
+    display: none;
+  }
+
+  #cpuScreen .cs-stage {
+    grid-template-columns: 1fr 42px 1fr;
+    gap: 5px;
+  }
+
+  #cpuScreen .cs-fighter-side {
+    border-radius: 14px;
+  }
+
+  #cpuScreen .cs-portrait-img {
+    height: 100%;
+    max-width: 58%;
+  }
+
+  #cpuScreen .cs-portrait-fallback {
+    width: 92px;
+    height: 116px;
+    margin: auto 12px auto auto;
+    border-radius: 14px;
+  }
+
+  #cpuScreen .cs-fighter-side.side-p2 .cs-portrait-fallback {
+    margin: auto auto auto 12px;
+  }
+
+  #cpuScreen .cs-fallback-glyph {
+    font-size: 42px;
+  }
+
+  #cpuScreen .cs-fallback-tip {
+    font-size: 9px;
+    padding: 2px 6px;
+  }
+
+  #cpuScreen .cs-fighter-info {
+    width: 68%;
+    padding: 7px 10px;
+    gap: 3px;
+  }
+
+  #cpuScreen .cs-side-badge {
+    font-size: 9px;
+    padding: 2px 6px;
+  }
+
+  #cpuScreen .cs-fighter-name {
+    font-size: 19px;
+  }
+
+  #cpuScreen .cs-fighter-tag {
+    font-size: 10px;
+  }
+
+  #cpuScreen .cs-fighter-stats {
+    gap: 4px;
+    margin-top: 0;
+  }
+
+  #cpuScreen .cs-stat-pill {
+    font-size: 9.5px;
+    padding: 1px 6px;
+  }
+
+  #cpuScreen .cs-fighter-skills {
+    gap: 3px;
+    margin-top: 0;
+  }
+
+  #cpuScreen .cs-skill-chip {
+    font-size: 9.5px;
+    padding: 1px 5px;
+  }
+
+  #cpuScreen .cs-vs-badge {
+    width: 36px;
+    height: 36px;
+    font-size: 15px;
+    border-width: 2px;
+  }
+
+  #cpuScreen .cs-bottom-dock {
+    padding: 5px 8px;
+    gap: 6px;
+    border-radius: 12px;
+  }
+
+  #cpuScreen .cs-pick-switcher {
+    gap: 3px;
+  }
+
+  #cpuScreen .cs-side-switch {
+    padding: 3px 7px;
+    font-size: 10px;
+    min-height: 24px;
+    white-space: nowrap;
+  }
+
+  #cpuScreen .cs-roster-bar {
+    justify-content: center;
+    gap: 5px;
+    padding: 2px 0;
+    overflow-x: auto;
+  }
+
+  #cpuScreen .cs-slot {
+    width: 62px;
+    height: 54px;
+    border-radius: 10px;
+    padding: 3px;
+    flex-shrink: 0;
+  }
+
+  #cpuScreen .cs-slot-avatar {
+    width: 28px;
+    height: 28px;
+    font-size: 13px;
+  }
+
+  #cpuScreen .cs-slot-name {
+    font-size: 9.5px;
+  }
+
+  #cpuScreen .cs-start-btn {
+    padding: 6px 14px;
+    min-height: 46px;
+    border-radius: 12px;
+    flex-shrink: 0;
+  }
+
+  #cpuScreen .cs-start-main {
+    font-size: 15px;
+  }
+
+  #cpuScreen .cs-start-sub {
+    font-size: 9px;
+  }
+
+  /* ── 4. 战斗界面：快捷栏、药剂栏、摇杆与扇形轮盘防重叠 ── */
+  .battle-quick-bar {
+    top: max(50px, calc(46px + env(safe-area-inset-top, 0px)));
+    right: max(8px, env(safe-area-inset-right, 0px));
+    gap: 4px;
+  }
+
+  .battle-quick-bar .pill-btn {
+    padding: 4px 8px;
+    font-size: 10px;
+    min-height: 28px;
+  }
+
+  .story-potion-bar {
+    top: max(50px, calc(46px + env(safe-area-inset-top, 0px)));
+    left: max(8px, env(safe-area-inset-left, 0px));
+    gap: 4px;
+  }
+
+  .story-objective-tag {
+    font-size: 10px;
+    padding: 3px 8px;
+  }
+
+  .story-potion-bar .potion-btn {
+    padding: 4px 8px;
+    font-size: 10px;
+    min-height: 28px;
+  }
+
+  .touch-layer .joystick-zone {
+    width: 112px;
+    height: 112px;
+    left: max(10px, env(safe-area-inset-left, 0px));
+    bottom: max(6px, env(safe-area-inset-bottom, 0px));
+    touch-action: none;
+  }
+
+  .touch-layer .joystick-base {
+    width: 96px;
+    height: 96px;
+  }
+
+  .touch-layer .joystick-knob {
+    width: 42px;
+    height: 42px;
+    margin-left: -21px;
+    margin-top: -21px;
+  }
+
+  .touch-layer .joystick-hint {
+    font-size: 10px;
+    bottom: -2px;
+  }
+
+  .action-pad {
+    right: max(8px, env(safe-area-inset-right, 0px));
+    bottom: max(6px, env(safe-area-inset-bottom, 0px));
+    transform: scale(0.72);
+    transform-origin: right bottom;
+  }
+
+  .pad-btn {
+    touch-action: none;
+  }
+
+  .battle-reward-panel {
+    bottom: 62px;
+    padding: 8px 14px;
+  }
+
+  .result-bar {
+    bottom: max(8px, env(safe-area-inset-bottom, 0px));
+    padding: 6px 12px;
+    gap: 8px;
+  }
+
+  .result-bar button {
+    padding: 6px 12px;
+    font-size: 12px;
+    min-height: 36px;
+  }
+
+  /* ── 5. 副本 / 在线 / 弹窗在手机横屏不裁切 ── */
+  .solo-select-shell {
+    padding: max(6px, env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px))
+      max(6px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
+    gap: 6px;
+  }
+
+  #equipmentScreen .panel-card,
+  #storySelectScreen .panel-card,
+  #guideModal .panel-card,
+  #pauseModal .panel-card {
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+    padding: 12px 16px;
+    border-radius: 16px;
+  }
+}
+
+/* 超矮横屏（如 iPhone SE / 14 横屏 375px~405px 高度）进一步微缩轮盘与边距 */
+@media (max-height: 405px) {
+  #homeScreen .hub-footer {
+    display: none;
+  }
+
+  #cpuScreen .cs-fighter-skills {
+    display: none;
+  }
+
+  .touch-layer .joystick-zone {
+    width: 102px;
+    height: 102px;
+  }
+
+  .touch-layer .joystick-base {
+    width: 88px;
+    height: 88px;
+  }
+
+  .touch-layer .joystick-knob {
+    width: 38px;
+    height: 38px;
+    margin-left: -19px;
+    margin-top: -19px;
+  }
+
+  .action-pad {
+    transform: scale(0.64);
+    transform-origin: right bottom;
+  }
 }

@@ -22,8 +22,6 @@ export class TouchInputManager {
   };
 
   private joystickPointerId: number | null = null;
-  private readonly maxRadius = 42;
-  private readonly deadzone = 11;
 
   private readonly joystickZone: HTMLElement | null;
   private readonly joystickKnob: HTMLElement | null;
@@ -50,7 +48,9 @@ export class TouchInputManager {
       const dy = clientY - cy;
       const dist = Math.hypot(dx, dy);
 
-      const clampedDist = Math.min(dist, this.maxRadius);
+      const maxRadius = Math.max(24, rect.width * 0.34);
+      const deadzone = Math.max(8, rect.width * 0.09);
+      const clampedDist = Math.min(dist, maxRadius);
       const angle = Math.atan2(dy, dx);
       const kx = dist > 0 ? Math.cos(angle) * clampedDist : 0;
       const ky = dist > 0 ? Math.sin(angle) * clampedDist : 0;
@@ -59,7 +59,7 @@ export class TouchInputManager {
         this.joystickKnob.style.transform = `translate(${kx}px, ${ky}px)`;
       }
 
-      if (dist < this.deadzone) {
+      if (dist < deadzone) {
         this.moveX = 0;
         this.moveY = 0;
         return;

@@ -302,6 +302,10 @@ const netClient = new NetworkClient({
 function applyTouchModeUI(): void {
   const active = isTouchActive();
   document.body.classList.toggle('touch-active', active);
+  const touchLayer = document.getElementById('touchLayer');
+  if (touchLayer) {
+    touchLayer.setAttribute('aria-hidden', String(!active));
+  }
   const label =
     touchMode === 'auto'
       ? active
