@@ -1,0 +1,2229 @@
+import { BUFF_REGISTRY } from '../shared/buffs';
+import {
+  getActiveHitbox,
+  getFighterHurtbox,
+  getProjectileHitbox,
+} from '../shared/collision';
+import {
+  ARENA_MAX_X,
+  ARENA_MAX_Y,
+  ARENA_MIN_X,
+  ARENA_MIN_Y,
+  STAGE_HEIGHT,
+  STAGE_WIDTH,
+} from '../shared/constants';
+import type { Box3D, EffectEvent, Fighter, GameState, Projectile, WarningZone } from '../shared/types';
+import { drawHud } from './hud';
+import { getFighterMove } from '../shared/skills';
+import {
+  clearParticles,
+  drawParticles,
+  emitCharge,
+  emitChenBladeWaveBurst,
+  emitChenBladeWaveTrail,
+  emitChenClawCharge,
+  emitChenClawDash,
+  emitChenClawSlam,
+  emitChenClawSwipe,
+  emitChenClawsDissolve,
+  emitChenClawsReform,
+  emitChenDomainAmbient,
+  emitChenDomainClawStrike,
+  emitChenDomainOpen,
+  emitChenGrabLock,
+  emitChenGuardMelee,
+  emitChenGuardRanged,
+  emitChenSwordPrep,
+  emitChenSwordSlash,
+  emitChenWeakenedWisp,
+  emitShieldShatter,
+  emitShock,
+  emitSplat,
+  emitSpray,
+  emitTianxiBomb,
+  emitTianxiPhaseDash,
+  emitTianxiPillar,
+  emitTianxiReflect,
+  emitTianxiRingWave,
+  emitTianxiSonicBurst,
+  emitTianxiSummonSpawn,
+  emitTianxiSwordAura,
+  emitTianxiSwordSlash,
+  emitTianxiTrail,
+  emitTianxiTransformBurst,
+  emitTrail,
+  emitWaveSplash,
+  updateParticles,
+} from './particles';
+import { drawComicMilkBottle, drawProceduralFighter } from './rigRenderer';
+
+// ───────────── 北笙粒子驱动（从 GameState 推导，每个游戏帧只发射/更新一次）─────────────
+let lastParticleFrame = -1;
+const seenEffectIds = new Set<number>();
+const prevBeishengProjectiles = new Map<number, { x: number; y: number; dir: number }>();
+
+function stepBeishengParticles(state: GameState): void {
+  if (state.frame === lastParticleFrame) return;
+  if (state.frame < lastParticleFrame) {
+    clearParticles();
+    seenEffectIds.clear();
+    prevBeishengProjectiles.clear();
+  }
+  lastParticleFrame = state.frame;
+  updateParticles();
+
+  const beishengIds = new Set<Fighter['id']>();
+  for (const f of state.fighters) {
+    if (f.config.visualStyle !== 'beisheng') continue;
+    beishengIds.add(f.id);
+    if (f.state !== 'attack' || !f.currentSkill) continue;
+    const move = getFighterMove(f, f.currentSkill);
+    const sf = f.stateFrame;
+    const dir = f.facing;
+    const baseY = f.y - f.z;
+
+    if (f.currentSkill === 'atk2' && sf >= move.activeStart && sf <= move.activeEnd) {
+      emitSpray(f.x + dir * 64, baseY - 96, dir, 640, 24, 5);
+    } else if (f.currentSkill === 'atk3' && sf === move.activeStart) {
+      emitShock(f.x + dir * 56, f.y, dir, true);
+    } else if (f.currentSkill === 'atk4' && sf >= move.activeStart && sf <= move.activeEnd + 3) {
+      emitSpray(f.x + dir * 94, baseY - 20, dir, 340, 36, 4);
+      if (sf === move.activeStart) emitShock(f.x + dir * 94, f.y, dir);
+    } else if (f.currentSkill === 'skill2' && sf >= move.activeStart && sf <= move.activeEnd + 5) {
+      const p = (sf - move.activeStart) / Math.max(1, move.activeEnd - move.activeStart + 5);
+      const r = 42 + p * 98;
+      emitWaveSplash(f.x, baseY - 68, r, r * 0.48, 6);
+      if (sf === move.activeStart) emitShock(f.x, f.y, dir);
+    } else if (f.currentSkill === 'skill3') {
+      const charge = move.chargeFrames ?? 30;
+      if (sf < charge) {
+        emitCharge(f.x + dir * 64, baseY - 98, sf / Math.max(1, charge));
+      } else if (sf >= move.activeStart && sf <= move.activeEnd + 5) {
+        emitSpray(f.x + dir * 70, baseY - 98, dir, 558, 120, 9);
+      }
+    }
+  }
+
+  // 奶泡弹 / 奶瓶炮 / 巨瓶 飞行尾迹；消失时在末位置溅开
+  const alive = new Set<number>();
+  for (const p of state.projectiles) {
+    if (!beishengIds.has(p.owner)) continue;
+    const py = p.y - p.z;
+    alive.add(p.id);
+    emitTrail(p.x, py, p.facing, p.skillId !== 'atk1');
+    prevBeishengProjectiles.set(p.id, { x: p.x, y: py, dir: p.facing });
+  }
+  for (const [id, last] of prevBeishengProjectiles) {
+    if (!alive.has(id)) {
+      emitSplat(last.x, last.y, 14);
+      prevBeishengProjectiles.delete(id);
+    }
+  }
+
+  // 满层奶渍破盾：破防特效出现且场上有人奶渍满层
+  const soaked = state.fighters.some((f) =>
+    f.buffs.some((b) => b.id === 'milk_soak' && b.stacks >= 3),
+  );
+  for (const e of state.effects) {
+    if (seenEffectIds.has(e.id)) continue;
+    seenEffectIds.add(e.id);
+    if (e.kind === 'guardBreakBurst' && soaked) {
+      emitShieldShatter(e.x, e.y - e.z);
+    }
+  }
+  if (seenEffectIds.size > 600) seenEffectIds.clear();
+}
+
+// ───────────── 月城 恬溪粒子、穿身残影与轻闪驱动（独立隔离，不影响北笙等角色）─────────────
+interface TianxiAfterimage {
+  x: number;
+  y: number;
+  z: number;
+  facing: number;
+  life: number;
+  maxLife: number;
+  swordOn: boolean;
+}
+
+let lastTianxiParticleFrame = -1;
+const seenTianxiEffectIds = new Set<number>();
+const seenTianxiSummonIds = new Set<number>();
+const prevTianxiProjectiles = new Map<
+  number,
+  { x: number; y: number; dir: number; isMain: boolean }
+>();
+const tianxiAfterimages: TianxiAfterimage[] = [];
+let tianxiScreenFlashAlpha = 0;
+let tianxiScreenFlashColor = '#EDE9FE';
+
+function pushTianxiAfterimage(x: number, y: number, z: number, facing: number, life: number, swordOn: boolean): void {
+  tianxiAfterimages.push({ x, y, z, facing, life, maxLife: life, swordOn });
+  if (tianxiAfterimages.length > 12) {
+    tianxiAfterimages.shift();
+  }
+}
+
+function triggerTianxiFlash(alpha: number, color = '#EDE9FE'): void {
+  if (alpha > tianxiScreenFlashAlpha) {
+    tianxiScreenFlashAlpha = alpha;
+    tianxiScreenFlashColor = color;
+  }
+}
+
+function stepTianxiParticles(state: GameState): void {
+  if (state.frame === lastTianxiParticleFrame) return;
+  if (state.frame < lastTianxiParticleFrame) {
+    seenTianxiEffectIds.clear();
+    seenTianxiSummonIds.clear();
+    prevTianxiProjectiles.clear();
+    tianxiAfterimages.length = 0;
+    tianxiScreenFlashAlpha = 0;
+  }
+  lastTianxiParticleFrame = state.frame;
+
+  // 衰减恬溪专属残影与轻闪
+  for (let i = tianxiAfterimages.length - 1; i >= 0; i--) {
+    tianxiAfterimages[i].life -= 1;
+    if (tianxiAfterimages[i].life <= 0) {
+      tianxiAfterimages.splice(i, 1);
+    }
+  }
+  if (tianxiScreenFlashAlpha > 0.004) {
+    tianxiScreenFlashAlpha *= 0.78;
+  } else {
+    tianxiScreenFlashAlpha = 0;
+  }
+
+  const tianxiFighters: Fighter[] = [];
+  const tianxiIds = new Set<Fighter['id']>();
+  for (const f of state.fighters) {
+    if (f.config.visualStyle !== 'tianxi') continue;
+    tianxiFighters.push(f);
+    tianxiIds.add(f.id);
+    const swordOn = f.formFrames > 0;
+    const baseY = f.y - f.z;
+    const dir = f.facing;
+
+    // 音剑 12s 常驻：克制上浮微星尘
+    if (swordOn && state.frame % 3 === 0) {
+      emitTianxiSwordAura(f.x, baseY);
+    }
+
+    if (f.state !== 'attack' || !f.currentSkill) continue;
+    const move = getFighterMove(f, f.currentSkill);
+    const sf = f.stateFrame;
+
+    if (f.currentSkill === 'airAtk') {
+      if (swordOn) {
+        if (sf >= move.activeStart && sf <= move.activeEnd) {
+          emitTianxiSwordSlash(f.x + dir * 24, baseY - 64, dir, -0.65, 0.9, 88, false);
+        }
+      } else if (sf === move.activeStart) {
+        emitTianxiSonicBurst(f.x + dir * 24, baseY - 46, 12, true);
+      }
+    } else if (swordOn && f.currentSkill.startsWith('atk')) {
+      if (sf >= move.activeStart && sf <= move.activeEnd) {
+        if (f.currentSkill === 'atk1') {
+          emitTianxiSwordSlash(f.x + dir * 26, baseY - 72, dir, -0.75, 0.45, 86, false);
+        } else if (f.currentSkill === 'atk2') {
+          emitTianxiSwordSlash(f.x + dir * 28, baseY - 70, dir, 0.55, -0.75, 92, false);
+        } else if (f.currentSkill === 'atk3') {
+          emitTianxiSwordSlash(f.x + dir * 24, baseY - 76, dir, 0.35, -1.25, 96, false);
+        } else if (f.currentSkill === 'atk4') {
+          emitTianxiSwordSlash(f.x + dir * 26, baseY - 74, dir, -1.05, 0.85, 102, sf === move.activeStart);
+        } else if (f.currentSkill === 'atk5') {
+          emitTianxiSwordSlash(f.x + dir * 30, baseY - 72, dir, -1.15, 0.95, 118, true);
+          if (sf === move.activeStart) {
+            emitTianxiSonicBurst(f.x + dir * 64, baseY - 70, 14, true);
+          }
+        }
+      }
+    } else if (!swordOn && f.currentSkill === 'atk5') {
+      if (sf >= move.activeStart && sf <= move.activeEnd + 4) {
+        const p = (sf - move.activeStart) / Math.max(1, move.activeEnd - move.activeStart + 4);
+        const r = 42 + p * 108;
+        emitTianxiRingWave(f.x, baseY - 64, r, r * 0.45, 5);
+        if (sf === move.activeStart) {
+          emitTianxiSonicBurst(f.x, baseY - 64, 14, false);
+        }
+      }
+    } else if (f.currentSkill === 'skill3' && sf === move.activeStart) {
+      emitTianxiTransformBurst(f.x, baseY - 72);
+      triggerTianxiFlash(0.16, '#EDE9FE');
+    }
+  }
+
+  if (tianxiFighters.length === 0) return;
+
+  // 恬溪 1A / 小恬溪音波弹尾迹与消散星芒爆散
+  const aliveProj = new Set<number>();
+  for (const p of state.projectiles) {
+    if (!tianxiIds.has(p.owner)) continue;
+    const py = p.y - p.z;
+    const isMain = p.skillId === 'atk1';
+    aliveProj.add(p.id);
+    emitTianxiTrail(p.x, py, p.facing, isMain);
+    prevTianxiProjectiles.set(p.id, { x: p.x, y: py, dir: p.facing, isMain });
+  }
+  for (const [id, last] of prevTianxiProjectiles) {
+    if (!aliveProj.has(id)) {
+      emitTianxiSonicBurst(last.x, last.y, last.isMain ? 12 : 6, last.isMain);
+      prevTianxiProjectiles.delete(id);
+    }
+  }
+
+  // 双声小恬溪登场星芒涟漪
+  for (const s of state.summons) {
+    if (s.kind !== 'mini_tianxi' || !tianxiIds.has(s.owner)) continue;
+    if (!seenTianxiSummonIds.has(s.id)) {
+      seenTianxiSummonIds.add(s.id);
+      emitTianxiSummonSpawn(s.x, s.y - s.z);
+    }
+  }
+  if (seenTianxiSummonIds.size > 120) seenTianxiSummonIds.clear();
+
+  // 监听恬溪技能与完挡反弹特效事件
+  const newPhaseTrails: EffectEvent[] = [];
+  for (const e of state.effects) {
+    if (seenTianxiEffectIds.has(e.id)) continue;
+    seenTianxiEffectIds.add(e.id);
+
+    if (e.kind === 'sonicPillar') {
+      emitTianxiPillar(e.x, e.y - e.z, 'rise');
+    } else if (e.kind === 'sonicSkyDrop') {
+      emitTianxiPillar(e.x, e.y - e.z, 'drop');
+    } else if (e.kind === 'sonicBomb') {
+      emitTianxiBomb(e.x, e.y - e.z);
+    } else if (e.kind === 'phaseTrail') {
+      newPhaseTrails.push(e);
+    } else if (
+      e.kind === 'floatingText' &&
+      e.text &&
+      (e.text.startsWith('音波反弹') || e.text.startsWith('剑气弹反'))
+    ) {
+      const isSwordReflect = e.text.startsWith('剑气弹反');
+      // 受反震目标点爆散
+      emitTianxiReflect(e.x, e.y - Math.max(0, e.z - 60), isSwordReflect);
+      // 恬溪本体同步释放音波波纹 + 极轻瞬闪
+      const reflector = tianxiFighters.find((tf) => tf.state === 'guard' || tf.perfectGuardWindowFrames > 0) ?? tianxiFighters[0];
+      if (reflector) {
+        emitTianxiReflect(reflector.x, reflector.y - reflector.z - 68, isSwordReflect);
+      }
+      triggerTianxiFlash(0.14, isSwordReflect ? '#F5F3FF' : '#EDE9FE');
+    }
+  }
+
+  // 声影穿身：成对起止 phaseTrail 生成路径 3 道半透明暮紫残影轮廓 + 穿身粒子
+  if (newPhaseTrails.length >= 2) {
+    const startE = newPhaseTrails[0];
+    const endE = newPhaseTrails[newPhaseTrails.length - 1];
+    const dir = endE.x >= startE.x ? 1 : -1;
+    const caster = tianxiFighters.find((tf) => tf.currentSkill === 'skill2') ?? tianxiFighters[0];
+    const swordOn = Boolean(caster && caster.formFrames > 0);
+    for (let i = 0; i < 3; i++) {
+      const t = i / 3; // 0, 0.33, 0.66
+      const ax = startE.x + (endE.x - startE.x) * t;
+      const ay = startE.y + (endE.y - startE.y) * t;
+      const az = Math.max(0, (startE.z - 65) * (1 - t));
+      pushTianxiAfterimage(ax, ay, az, dir, 10 + i * 2, swordOn);
+    }
+    emitTianxiPhaseDash(startE.x, startE.y - startE.z, dir);
+    emitTianxiPhaseDash(endE.x, endE.y - endE.z, dir);
+  } else if (newPhaseTrails.length === 1) {
+    const e = newPhaseTrails[0];
+    emitTianxiPhaseDash(e.x, e.y - e.z, e.facing ?? 1);
+  }
+
+  if (seenTianxiEffectIds.size > 600) seenTianxiEffectIds.clear();
+}
+
+function drawTianxiAfterimages(ctx: CanvasRenderingContext2D): void {
+  if (tianxiAfterimages.length === 0) return;
+  for (const img of tianxiAfterimages) {
+    const ratio = img.life / img.maxLife;
+    ctx.save();
+    ctx.translate(img.x, img.y - img.z);
+    ctx.scale(img.facing, 1);
+    ctx.globalAlpha = ratio * 0.42;
+
+    // 柔和暮紫音影外轮廓（不遮挡人物判定，清晰流线感）
+    const grad = ctx.createLinearGradient(0, -135, 0, 0);
+    grad.addColorStop(0, img.swordOn ? 'rgba(233, 213, 255, 0.92)' : 'rgba(196, 181, 253, 0.88)');
+    grad.addColorStop(0.55, 'rgba(167, 139, 250, 0.65)');
+    grad.addColorStop(1, 'rgba(45, 43, 64, 0.15)');
+    ctx.fillStyle = grad;
+
+    // 飘逸长发 + 前倾躯干剪影
+    ctx.beginPath();
+    ctx.moveTo(-26, -110);
+    ctx.quadraticCurveTo(-34, -68, -22, -24);
+    ctx.lineTo(14, -22);
+    ctx.quadraticCurveTo(22, -62, 18, -98);
+    ctx.closePath();
+    ctx.fill();
+
+    // 头部轮廓
+    ctx.beginPath();
+    ctx.arc(6, -116, 13, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 音剑残影轮廓（若变身中）
+    if (img.swordOn) {
+      ctx.strokeStyle = 'rgba(243, 232, 255, 0.85)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(12, -76);
+      ctx.lineTo(54, -98);
+      ctx.stroke();
+    }
+
+    // 穿身细亮音律流光边线
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-36, -86);
+    ctx.lineTo(10, -86);
+    ctx.moveTo(-28, -54);
+    ctx.lineTo(16, -54);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+}
+
+function drawTianxiScreenFlash(ctx: CanvasRenderingContext2D): void {
+  if (tianxiScreenFlashAlpha <= 0.004) return;
+  ctx.save();
+  ctx.globalAlpha = tianxiScreenFlashAlpha;
+  ctx.fillStyle = tianxiScreenFlashColor;
+  ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+  ctx.restore();
+}
+
+// ───────────── 泷泽 辰专属粒子、冲刺残影、砸地裂纹与强演出瞬闪（独立隔离）─────────────
+interface ChenAfterimage {
+  x: number;
+  y: number;
+  z: number;
+  facing: number;
+  life: number;
+  maxLife: number;
+  withClawFist: boolean;
+}
+
+interface ChenGroundCrack {
+  x: number;
+  y: number;
+  scale: number;
+  life: number;
+  maxLife: number;
+  seed: number;
+}
+
+let lastChenParticleFrame = -1;
+const seenChenEffectIds = new Set<number>();
+const prevChenProjectiles = new Map<number, { x: number; y: number; dir: number }>();
+const prevChenWeakened = new Map<Fighter['id'], boolean>();
+const prevChenGrabTarget = new Map<Fighter['id'], number | null>();
+const chenAfterimages: ChenAfterimage[] = [];
+const chenGroundCracks: ChenGroundCrack[] = [];
+let chenScreenFlashAlpha = 0;
+let chenScreenFlashColor = '#FFE4E6';
+
+function pushChenAfterimage(
+  x: number,
+  y: number,
+  z: number,
+  facing: number,
+  life: number,
+  withClawFist: boolean,
+): void {
+  chenAfterimages.push({ x, y, z, facing, life, maxLife: life, withClawFist });
+  if (chenAfterimages.length > 10) {
+    chenAfterimages.shift();
+  }
+}
+
+function pushChenGroundCrack(x: number, y: number, scale: number): void {
+  chenGroundCracks.push({
+    x,
+    y,
+    scale,
+    life: 44,
+    maxLife: 44,
+    seed: ((x * 13 + y * 7) | 0) & 255,
+  });
+  if (chenGroundCracks.length > 8) {
+    chenGroundCracks.shift();
+  }
+}
+
+function triggerChenFlash(alpha: number, color = '#FFE4E6'): void {
+  if (alpha > chenScreenFlashAlpha) {
+    chenScreenFlashAlpha = alpha;
+    chenScreenFlashColor = color;
+  }
+}
+
+function stepChenParticles(state: GameState): void {
+  if (state.frame === lastChenParticleFrame) return;
+  if (state.frame < lastChenParticleFrame) {
+    seenChenEffectIds.clear();
+    prevChenProjectiles.clear();
+    prevChenWeakened.clear();
+    prevChenGrabTarget.clear();
+    chenAfterimages.length = 0;
+    chenGroundCracks.length = 0;
+    chenScreenFlashAlpha = 0;
+  }
+  lastChenParticleFrame = state.frame;
+
+  for (let i = chenAfterimages.length - 1; i >= 0; i--) {
+    chenAfterimages[i].life -= 1;
+    if (chenAfterimages[i].life <= 0) chenAfterimages.splice(i, 1);
+  }
+  for (let i = chenGroundCracks.length - 1; i >= 0; i--) {
+    chenGroundCracks[i].life -= 1;
+    if (chenGroundCracks[i].life <= 0) chenGroundCracks.splice(i, 1);
+  }
+  if (chenScreenFlashAlpha > 0.005) {
+    chenScreenFlashAlpha *= 0.78;
+  } else {
+    chenScreenFlashAlpha = 0;
+  }
+
+  const chenFighters: Fighter[] = [];
+  const chenIds = new Set<Fighter['id']>();
+
+  for (const f of state.fighters) {
+    if (f.config.visualStyle !== 'chen') continue;
+    chenFighters.push(f);
+    chenIds.add(f.id);
+
+    const dir = f.facing;
+    const baseY = f.y - f.z;
+    const isWeakened = f.weakenedFrames > 0;
+    const wasWeakened = prevChenWeakened.get(f.id) ?? false;
+    prevChenWeakened.set(f.id, isWeakened);
+
+    // 15s 虚弱期切换：猫爪化雾崩散 / 虚弱结束聚雾恢复
+    if (!wasWeakened && isWeakened) {
+      emitChenClawsDissolve(f.x - dir * 46, baseY - 98, f.x + dir * 48, baseY - 94);
+      triggerChenFlash(0.14, '#F8FAFC');
+    } else if (wasWeakened && !isWeakened) {
+      emitChenClawsReform(f.x - dir * 46, baseY - 98, f.x + dir * 48, baseY - 94);
+    }
+
+    // 虚弱期：脚下偶发极轻残息（绝不产生任何猫爪常驻粒子）
+    if (isWeakened && state.frame % 7 === 0) {
+      emitChenWeakenedWisp(f.x, f.y);
+    }
+
+    // 领域·猫野大行军：持续夜樱与低位灵火氛围
+    if (f.domainFrames > 0 && state.frame % 3 === 0) {
+      emitChenDomainAmbient(STAGE_WIDTH, ARENA_MIN_Y, ARENA_MAX_Y);
+    }
+
+    // 3 技能抓取锁定瞬间检测
+    const prevGrab = prevChenGrabTarget.get(f.id) ?? null;
+    if (f.currentSkill === 'skill3' && f.grabbedTargetId !== null && prevGrab === null && !isWeakened) {
+      emitChenGrabLock(f.x + dir * 92, baseY - 68);
+      triggerChenFlash(0.16, '#FFF1F2');
+    }
+    prevChenGrabTarget.set(f.id, f.grabbedTargetId);
+
+    if (f.state !== 'attack' || !f.currentSkill) continue;
+    const move = getFighterMove(f, f.currentSkill);
+    const sf = f.stateFrame;
+
+    // ── 佩剑系（1A~3A / 空A / 2技，正常态与虚弱态均纯佩剑特效）──
+    if (f.currentSkill === 'atk1' || f.currentSkill === 'skill2') {
+      const isS2 = f.currentSkill === 'skill2';
+      if (sf < move.activeStart && sf % 2 === 0) {
+        emitChenSwordPrep(f.x + dir * 10, baseY - 58, dir);
+      } else if (sf >= move.activeStart && sf <= move.activeEnd) {
+        emitChenSwordSlash(
+          f.x + dir * 32,
+          baseY - 66,
+          dir,
+          -0.6,
+          0.42,
+          isS2 ? 114 : 96,
+          isS2 || sf === move.activeStart,
+        );
+      }
+    } else if (f.currentSkill === 'atk2') {
+      if (sf >= move.activeStart && sf <= move.activeEnd) {
+        emitChenSwordSlash(f.x + dir * 30, baseY - 72, dir, -1.15, 0.65, 92, sf === move.activeStart);
+      }
+    } else if (f.currentSkill === 'atk3') {
+      if (sf >= move.activeStart && sf <= move.activeEnd) {
+        emitChenSwordSlash(f.x + dir * 34, baseY - 68, dir, -0.78, 0.55, 108, true);
+      }
+    } else if (f.currentSkill === 'airAtk') {
+      if (sf >= move.activeStart && sf <= move.activeEnd) {
+        emitChenSwordSlash(f.x + dir * 26, baseY - 58, dir, -0.85, 0.95, 98, sf === move.activeStart);
+      }
+    } else if (!isWeakened) {
+      // ── 巨猫爪系（4A~5A / 1技 / 3技，虚弱期严禁触发）──
+      if (f.currentSkill === 'atk4') {
+        if (sf >= move.activeStart && sf <= move.activeEnd) {
+          emitChenClawSwipe(f.x + dir * 82, baseY - 74, dir, 0.72, sf === move.activeStart);
+        }
+      } else if (f.currentSkill === 'atk5') {
+        if (sf >= move.activeStart && sf <= move.activeEnd) {
+          emitChenClawSwipe(f.x + dir * 96, baseY - 78, dir, -0.18, true);
+          if (sf === move.activeStart + 2) {
+            emitChenClawSlam(f.x + dir * 94, f.y, dir, 1);
+          }
+        }
+      } else if (f.currentSkill === 'skill1') {
+        if (sf >= 7 && sf <= 18) {
+          emitChenClawDash(f.x, baseY - 64, dir);
+          if (sf % 3 === 1) {
+            pushChenAfterimage(f.x, f.y, f.z, dir, 10, true);
+          }
+        } else if (sf >= 19 && sf <= 22) {
+          emitChenClawCharge(f.x + dir * 56, baseY - 152);
+        } else if (sf === 23) {
+          const sx = f.x + dir * 94;
+          emitChenClawSlam(sx, f.y, dir, 2);
+          pushChenGroundCrack(sx, f.y, 1.08);
+          triggerChenFlash(0.24, '#FFE4E6');
+        }
+      } else if (f.currentSkill === 'skill3') {
+        if (sf >= 6 && sf <= 12 && sf % 3 === 0) {
+          pushChenAfterimage(f.x, f.y, f.z, dir, 9, true);
+        }
+        if (sf === 24) {
+          const sx = f.x + dir * 96;
+          emitChenClawSlam(sx, f.y, dir, 1);
+          pushChenGroundCrack(sx, f.y, 0.95);
+          triggerChenFlash(0.18, '#FFF1F2');
+        } else if (sf === 38) {
+          const sx = f.x + dir * 96;
+          emitChenClawSlam(sx, f.y, dir, 2);
+          pushChenGroundCrack(sx, f.y, 1.2);
+          triggerChenFlash(0.24, '#FFE4E6');
+        } else if (sf === 52) {
+          const sx = f.x + dir * 96;
+          emitChenClawSlam(sx, f.y, dir, 3);
+          pushChenGroundCrack(sx, f.y, 1.45);
+          triggerChenFlash(0.32, '#FCE7F3');
+        }
+      }
+    }
+  }
+
+  if (chenFighters.length === 0) return;
+
+  // 2 技能拔刀剑气：飞行拖尾 + 命中/消散十字爆散
+  const aliveProj = new Set<number>();
+  for (const p of state.projectiles) {
+    if (!chenIds.has(p.owner)) continue;
+    const py = p.y - p.z;
+    aliveProj.add(p.id);
+    emitChenBladeWaveTrail(p.x, py, p.facing);
+    prevChenProjectiles.set(p.id, { x: p.x, y: py, dir: p.facing });
+  }
+  for (const [id, last] of prevChenProjectiles) {
+    if (!aliveProj.has(id)) {
+      emitChenBladeWaveBurst(last.x, last.y, last.dir);
+      prevChenProjectiles.delete(id);
+    }
+  }
+
+  // 监听领域展开、落爪命中与双格挡反馈事件
+  for (const e of state.effects) {
+    if (seenChenEffectIds.has(e.id)) continue;
+    seenChenEffectIds.add(e.id);
+
+    if (e.kind === 'domainBurst') {
+      emitChenDomainOpen(e.x, e.y - e.z);
+      triggerChenFlash(0.34, '#FFE4E6');
+    } else if (e.kind === 'catClawStrike') {
+      emitChenDomainClawStrike(e.x, e.y - e.z);
+      pushChenGroundCrack(e.x, e.y, 1.15);
+      triggerChenFlash(0.14, '#FFF1F2');
+    } else if (e.kind === 'guardSpark' || e.kind === 'perfectGuardFlash') {
+      const guardChen = chenFighters.find(
+        (cf) =>
+          (cf.state === 'guard' || cf.perfectGuardWindowFrames > 0) &&
+          Math.hypot(e.x - cf.x, e.y - cf.y) < 115,
+      );
+      if (guardChen) {
+        const isPerfect = e.kind === 'perfectGuardFlash';
+        if (!isPerfect && guardChen.lastGuardMode === 'ranged' && guardChen.weakenedFrames === 0) {
+          emitChenGuardRanged(e.x, e.y - e.z, guardChen.facing);
+        } else {
+          emitChenGuardMelee(e.x, e.y - e.z, guardChen.facing, isPerfect);
+          if (isPerfect) {
+            triggerChenFlash(0.18, '#FEF9C3');
+          }
+        }
+      }
+    }
+  }
+  if (seenChenEffectIds.size > 600) seenChenEffectIds.clear();
+}
+
+function drawChenGroundCracks(ctx: CanvasRenderingContext2D): void {
+  if (chenGroundCracks.length === 0) return;
+  for (const c of chenGroundCracks) {
+    const ratio = c.life / c.maxLife;
+    const alpha = Math.min(1, ratio * 1.8) * 0.78;
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    ctx.scale(c.scale, c.scale * 0.42);
+    ctx.globalAlpha = alpha;
+
+    // 中心焦灼凹坑与樱粉余韵
+    const craterGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, 52);
+    craterGrad.addColorStop(0, 'rgba(15, 23, 42, 0.72)');
+    craterGrad.addColorStop(0.5, 'rgba(51, 65, 104, 0.36)');
+    craterGrad.addColorStop(1, 'rgba(244, 182, 194, 0)');
+    ctx.fillStyle = craterGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 52, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 7 道放射状地面裂纹
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 7; i++) {
+      const ang = (i / 7) * Math.PI * 2 + (c.seed % 11) * 0.08;
+      const len = 46 + ((c.seed + i * 29) % 34);
+      const midLen = len * 0.52;
+      const bend = ((i % 2 === 0 ? 1 : -1) * 0.16);
+      const mx = Math.cos(ang + bend) * midLen;
+      const my = Math.sin(ang + bend) * midLen;
+      const ex = Math.cos(ang) * len;
+      const ey = Math.sin(ang) * len;
+
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(mx, my);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(244, 182, 194, 0.55)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(mx, my);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function drawChenAfterimages(ctx: CanvasRenderingContext2D): void {
+  if (chenAfterimages.length === 0) return;
+  for (const img of chenAfterimages) {
+    const ratio = img.life / img.maxLife;
+    ctx.save();
+    ctx.translate(img.x, img.y - img.z);
+    ctx.scale(img.facing, 1);
+    ctx.globalAlpha = ratio * 0.44;
+
+    const grad = ctx.createLinearGradient(-30, -130, 60, 0);
+    grad.addColorStop(0, 'rgba(248, 250, 252, 0.88)');
+    grad.addColorStop(0.55, 'rgba(147, 197, 253, 0.52)');
+    grad.addColorStop(1, 'rgba(244, 182, 194, 0.28)');
+    ctx.fillStyle = grad;
+
+    // 前冲身形剪影
+    ctx.beginPath();
+    ctx.moveTo(-22, -104);
+    ctx.quadraticCurveTo(6, -110, 24, -84);
+    ctx.lineTo(18, -22);
+    ctx.lineTo(-18, -24);
+    ctx.closePath();
+    ctx.fill();
+
+    // 头部剪影
+    ctx.beginPath();
+    ctx.arc(14, -112, 12, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 冲刺巨猫拳破风残影
+    if (img.withClawFist) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
+      ctx.beginPath();
+      ctx.ellipse(66, -72, 28, 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(244, 182, 194, 0.72)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-24, -86);
+      ctx.lineTo(54, -86);
+      ctx.moveTo(-14, -56);
+      ctx.lineTo(68, -56);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function drawChenScreenFlash(ctx: CanvasRenderingContext2D): void {
+  if (chenScreenFlashAlpha <= 0.005) return;
+  ctx.save();
+  ctx.globalAlpha = chenScreenFlashAlpha;
+  ctx.fillStyle = chenScreenFlashColor;
+  ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+  ctx.restore();
+}
+
+export type StageThemeId = 'rooftop' | 'courtyard' | 'gym';
+
+export interface RenderOptions {
+  showHitboxes: boolean;
+  hideBottomHud?: boolean;
+  stageTheme?: StageThemeId;
+}
+
+export function renderGame(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  options: RenderOptions,
+): void {
+  ctx.save();
+
+  if (state.screenShake > 0.2) {
+    const sx = Math.sin(state.frame * 2.7) * state.screenShake;
+    const sy = Math.cos(state.frame * 3.3) * state.screenShake * 0.7;
+    ctx.translate(sx, sy);
+  }
+
+  // 独立领域「领域·猫野大行军」开启时直接替换整个战斗场地为专属猫神社结界，结束时自动恢复原场地
+  const domainCaster = state.fighters.find((f) => f.domainFrames > 0);
+  if (domainCaster) {
+    drawCatDomainStage(ctx, domainCaster, state.frame);
+  } else {
+    drawArenaBackground(ctx, options.stageTheme ?? 'rooftop', state.frame);
+  }
+
+  const hasUltFlash = state.effects.some((e) => e.kind === 'skill3Flash');
+  if (hasUltFlash) {
+    ctx.fillStyle = 'rgba(10, 12, 24, 0.45)';
+    ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+  }
+
+  // 地面投影阴影与辰砸地裂纹贴花（画在预警线与角色下方，绝不遮挡预警）
+  drawChenGroundCracks(ctx);
+  for (const f of state.fighters) {
+    drawShadow(ctx, f.x, f.y, f.z, 36);
+  }
+  for (const s of state.summons) {
+    drawShadow(ctx, s.x, s.y, s.z, 18);
+  }
+  for (const p of state.projectiles) {
+    drawShadow(ctx, p.x, p.y, p.z, 22);
+  }
+
+  // 地面红圈预警（PVE Boss 轰炸提示，画在地面阴影上方、角色下方）
+  for (const wz of state.warningZones) {
+    drawWarningZone(ctx, wz, state.frame);
+  }
+
+  // 瞬步残影、恬溪声影穿身残影与辰猫拳破风残影
+  for (const e of state.effects) {
+    if (e.kind === 'dashAfterimage') {
+      drawDashAfterimage(ctx, e);
+    }
+  }
+  drawTianxiAfterimages(ctx);
+  drawChenAfterimages(ctx);
+
+  // 按 Y 轴深度从远到近排序绘制角色、召唤物与飞行道具
+  type DrawItem =
+    | { y: number; kind: 'fighter'; data: Fighter }
+    | { y: number; kind: 'summon'; data: GameState['summons'][number] }
+    | { y: number; kind: 'projectile'; data: Projectile };
+
+  const items: DrawItem[] = [];
+  for (const f of state.fighters) {
+    items.push({ y: f.y, kind: 'fighter', data: f });
+  }
+  for (const s of state.summons) {
+    items.push({ y: s.y, kind: 'summon', data: s });
+  }
+  for (const p of state.projectiles) {
+    items.push({ y: p.y, kind: 'projectile', data: p });
+  }
+  items.sort((a, b) => a.y - b.y);
+
+  for (const item of items) {
+    if (item.kind === 'fighter') {
+      drawProceduralFighter(ctx, item.data, state);
+    } else if (item.kind === 'summon') {
+      drawMiniTianxiSummon(ctx, item.data, state.frame);
+    } else {
+      drawProjectile(ctx, item.data, state, state.frame);
+    }
+  }
+
+  // 前景特效（受击火花、完挡金光、破防碎盾、大招横幅、飘字）
+  for (const e of state.effects) {
+    if (e.kind !== 'dashAfterimage') {
+      drawForegroundEffect(ctx, e);
+    }
+  }
+
+  // 北笙、恬溪与辰动态粒子（画在特效之上、HUD 之下）
+  stepBeishengParticles(state);
+  stepTianxiParticles(state);
+  stepChenParticles(state);
+  drawParticles(ctx);
+  drawTianxiScreenFlash(ctx);
+  drawChenScreenFlash(ctx);
+
+  if (options.showHitboxes) {
+    drawDebugBoxes(ctx, state);
+  }
+
+  ctx.restore();
+
+  drawHud(ctx, state, Boolean(options.hideBottomHud));
+}
+
+function drawArenaBackground(
+  ctx: CanvasRenderingContext2D,
+  theme: StageThemeId,
+  frame: number,
+): void {
+  if (theme === 'courtyard') {
+    drawCourtyardBackground(ctx, frame);
+    return;
+  }
+  if (theme === 'gym') {
+    drawGymBackground(ctx);
+    return;
+  }
+
+  // 放学后天台（晴空晚霞）
+  const sky = ctx.createLinearGradient(0, 0, 0, ARENA_MIN_Y);
+  sky.addColorStop(0, '#2563eb');
+  sky.addColorStop(0.45, '#60a5fa');
+  sky.addColorStop(0.8, '#fdba74');
+  sky.addColorStop(1, '#fb923c');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, STAGE_WIDTH, ARENA_MIN_Y);
+
+  ctx.fillStyle = 'rgba(255, 250, 240, 0.72)';
+  const drift = (frame * 0.12) % (STAGE_WIDTH + 240);
+  const clouds = [
+    [190, 118, 95, 24],
+    [250, 108, 65, 20],
+    [760, 96, 110, 26],
+    [830, 88, 72, 22],
+    [1080, 134, 88, 22],
+  ];
+  for (const [cx, cy, rx, ry] of clouds) {
+    const x = ((cx + drift) % (STAGE_WIDTH + 240)) - 120;
+    ctx.beginPath();
+    ctx.ellipse(x, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = 'rgba(51, 65, 105, 0.58)';
+  const buildings = [
+    [30, 240, 110, 145],
+    [155, 205, 85, 180],
+    [260, 255, 150, 130],
+    [450, 220, 120, 165],
+    [640, 248, 170, 137],
+    [850, 195, 95, 190],
+    [970, 235, 135, 150],
+    [1130, 215, 120, 170],
+  ];
+  for (const [bx, by, bw, bh] of buildings) {
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.32)';
+    for (let wy = by + 16; wy < ARENA_MIN_Y - 30; wy += 24) {
+      for (let wx = bx + 12; wx < bx + bw - 14; wx += 22) {
+        ctx.fillRect(wx, wy, 12, 12);
+      }
+    }
+    ctx.fillStyle = 'rgba(51, 65, 105, 0.58)';
+  }
+
+  const fenceTop = ARENA_MIN_Y - 88;
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.14)';
+  ctx.fillRect(0, fenceTop, STAGE_WIDTH, 88);
+
+  ctx.strokeStyle = 'rgba(241, 245, 249, 0.24)';
+  ctx.lineWidth = 1;
+  for (let x = -80; x < STAGE_WIDTH + 80; x += 28) {
+    ctx.beginPath();
+    ctx.moveTo(x, fenceTop);
+    ctx.lineTo(x + 68, ARENA_MIN_Y);
+    ctx.moveTo(x + 68, fenceTop);
+    ctx.lineTo(x, ARENA_MIN_Y);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(0, fenceTop, STAGE_WIDTH, 5);
+  ctx.fillRect(0, ARENA_MIN_Y - 12, STAGE_WIDTH, 12);
+  for (let x = 40; x < STAGE_WIDTH; x += 150) {
+    ctx.fillRect(x, fenceTop, 8, 88);
+  }
+
+  const ground = ctx.createLinearGradient(0, ARENA_MIN_Y, 0, STAGE_HEIGHT);
+  ground.addColorStop(0, '#94a3b8');
+  ground.addColorStop(0.55, '#7c8ca3');
+  ground.addColorStop(1, '#5b6980');
+  ctx.fillStyle = ground;
+  ctx.fillRect(0, ARENA_MIN_Y, STAGE_WIDTH, STAGE_HEIGHT - ARENA_MIN_Y);
+
+  drawArenaFloorGrid(ctx, 'rgba(248, 250, 252, 0.22)', 'rgba(255, 255, 255, 0.45)');
+}
+
+function drawCourtyardBackground(ctx: CanvasRenderingContext2D, frame: number): void {
+  const sky = ctx.createLinearGradient(0, 0, 0, ARENA_MIN_Y);
+  sky.addColorStop(0, '#0284c7');
+  sky.addColorStop(0.55, '#7dd3fc');
+  sky.addColorStop(1, '#fef3c7');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, STAGE_WIDTH, ARENA_MIN_Y);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(140, 150, 1000, ARENA_MIN_Y - 150);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(140, 150, 1000, 14);
+  ctx.fillStyle = '#38bdf8';
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 10; col++) {
+      ctx.fillRect(185 + col * 92, 185 + row * 62, 62, 38);
+    }
+  }
+
+  const drawTree = (tx: number) => {
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(tx - 16, 260, 32, ARENA_MIN_Y - 260);
+    ctx.fillStyle = '#f9a8d4';
+    ctx.beginPath();
+    ctx.arc(tx, 230, 88, 0, Math.PI * 2);
+    ctx.arc(tx - 54, 255, 62, 0, Math.PI * 2);
+    ctx.arc(tx + 54, 255, 62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fbcfe8';
+    ctx.beginPath();
+    ctx.arc(tx - 16, 210, 56, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  drawTree(95);
+  drawTree(STAGE_WIDTH - 95);
+
+  const ground = ctx.createLinearGradient(0, ARENA_MIN_Y, 0, STAGE_HEIGHT);
+  ground.addColorStop(0, '#e2e8f0');
+  ground.addColorStop(0.6, '#cbd5e1');
+  ground.addColorStop(1, '#94a3b8');
+  ctx.fillStyle = ground;
+  ctx.fillRect(0, ARENA_MIN_Y, STAGE_WIDTH, STAGE_HEIGHT - ARENA_MIN_Y);
+
+  drawArenaFloorGrid(ctx, 'rgba(100, 116, 139, 0.24)', 'rgba(255, 255, 255, 0.65)');
+
+  ctx.fillStyle = 'rgba(244, 114, 182, 0.8)';
+  for (let i = 0; i < 16; i++) {
+    const px = ((i * 97 + frame * 1.4) % (STAGE_WIDTH + 60)) - 30;
+    const py = (i * 53 + frame * 0.9 + Math.sin(frame * 0.04 + i) * 18) % STAGE_HEIGHT;
+    ctx.beginPath();
+    ctx.ellipse(px, py, 6, 3.2, frame * 0.03 + i, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawGymBackground(ctx: CanvasRenderingContext2D): void {
+  const wall = ctx.createLinearGradient(0, 0, 0, ARENA_MIN_Y);
+  wall.addColorStop(0, '#0f172a');
+  wall.addColorStop(0.6, '#1e293b');
+  wall.addColorStop(1, '#334155');
+  ctx.fillStyle = wall;
+  ctx.fillRect(0, 0, STAGE_WIDTH, ARENA_MIN_Y);
+
+  for (const lx of [260, 640, 1020]) {
+    const beam = ctx.createRadialGradient(lx, 30, 10, lx, 220, 260);
+    beam.addColorStop(0, 'rgba(254, 249, 195, 0.35)');
+    beam.addColorStop(1, 'rgba(254, 249, 195, 0)');
+    ctx.fillStyle = beam;
+    ctx.fillRect(lx - 260, 0, 520, ARENA_MIN_Y);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(lx - 24, 10, 48, 8);
+  }
+
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+  for (let x = 90; x < STAGE_WIDTH - 90; x += 180) {
+    ctx.fillRect(x, 120, 120, 90);
+  }
+
+  const floor = ctx.createLinearGradient(0, ARENA_MIN_Y, 0, STAGE_HEIGHT);
+  floor.addColorStop(0, '#c08446');
+  floor.addColorStop(0.55, '#a1622e');
+  floor.addColorStop(1, '#78441e');
+  ctx.fillStyle = floor;
+  ctx.fillRect(0, ARENA_MIN_Y, STAGE_WIDTH, STAGE_HEIGHT - ARENA_MIN_Y);
+
+  drawArenaFloorGrid(ctx, 'rgba(255, 247, 237, 0.2)', 'rgba(255, 255, 255, 0.55)');
+}
+
+function drawArenaFloorGrid(
+  ctx: CanvasRenderingContext2D,
+  gridColor: string,
+  borderColor: string,
+): void {
+  ctx.strokeStyle = gridColor;
+  ctx.lineWidth = 1.5;
+  const rows = 5;
+  for (let i = 0; i <= rows; i++) {
+    const y = ARENA_MIN_Y + ((ARENA_MAX_Y - ARENA_MIN_Y) * i) / rows;
+    ctx.beginPath();
+    ctx.moveTo(ARENA_MIN_X - 20, y);
+    ctx.lineTo(ARENA_MAX_X + 20, y);
+    ctx.stroke();
+  }
+  for (let x = ARENA_MIN_X; x <= ARENA_MAX_X; x += 140) {
+    ctx.beginPath();
+    ctx.moveTo(x, ARENA_MIN_Y);
+    ctx.lineTo(x, ARENA_MAX_Y);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(
+    ARENA_MIN_X,
+    ARENA_MIN_Y,
+    ARENA_MAX_X - ARENA_MIN_X,
+    ARENA_MAX_Y - ARENA_MIN_Y,
+  );
+}
+
+function drawShadow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  z: number,
+  baseRadius: number,
+): void {
+  const scale = Math.max(0.35, 1 - z / 280);
+  ctx.fillStyle = `rgba(0, 0, 0, ${0.42 * scale})`;
+  ctx.beginPath();
+  ctx.ellipse(x, y, baseRadius * scale, baseRadius * 0.34 * scale, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawDashAfterimage(ctx: CanvasRenderingContext2D, e: EffectEvent): void {
+  const ratio = e.life / e.maxLife;
+  ctx.save();
+  ctx.globalAlpha = ratio * 0.36;
+  ctx.translate(e.x, e.y - e.z);
+  ctx.fillStyle = e.color;
+  ctx.beginPath();
+  ctx.roundRect(-18, -106, 36, 62, 10);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(0, -122, 15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawMiniTianxiSummon(
+  ctx: CanvasRenderingContext2D,
+  s: GameState['summons'][number],
+  frame: number,
+): void {
+  const bob = Math.sin(frame * 0.16 + s.id) * 5;
+  const pulse = 0.88 + Math.sin(frame * 0.22 + s.id) * 0.12;
+  ctx.save();
+  ctx.translate(s.x, s.y - s.z + bob);
+  ctx.scale(s.facing, 1);
+
+  // 底部轻量音律悬浮光环
+  ctx.strokeStyle = 'rgba(196, 181, 253, 0.55)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.ellipse(0, 12, 16 * pulse, 5.5 * pulse, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Q 版悬浮小恬溪柔和星紫光晕
+  const glow = ctx.createRadialGradient(0, -12, 4, 0, -12, 27 * pulse);
+  glow.addColorStop(0, 'rgba(233, 213, 255, 0.42)');
+  glow.addColorStop(0.6, 'rgba(196, 181, 253, 0.2)');
+  glow.addColorStop(1, 'rgba(196, 181, 253, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(0, -12, 27 * pulse, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 小银紫披发 + 发丝高光
+  ctx.fillStyle = '#C8BFD8';
+  ctx.beginPath();
+  ctx.arc(-2, -18, 12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(-6, -8, 8, 11, 0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(236, 231, 246, 0.85)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(-2, -20, 8, -2.2, -0.6);
+  ctx.stroke();
+
+  // 小脸与小身子
+  ctx.fillStyle = '#F9E8E2';
+  ctx.beginPath();
+  ctx.arc(2, -16, 8.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#6B7FA6';
+  ctx.fillRect(4.5, -17.5, 4, 2.5);
+
+  ctx.fillStyle = '#2A293D';
+  ctx.beginPath();
+  ctx.roundRect(-6, -8, 12, 14, 4);
+  ctx.fill();
+
+  // 脑后小黑蝴蝶结
+  ctx.fillStyle = '#1E1D2E';
+  ctx.fillRect(-12, -20, 5, 5);
+
+  // 右侧漂浮微型星芒点缀
+  const sx = 16;
+  const sy = -22 + Math.sin(frame * 0.25 + s.id * 2) * 3;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+  ctx.beginPath();
+  ctx.moveTo(sx, sy - 4.5);
+  ctx.lineTo(sx + 1.3, sy - 1.3);
+  ctx.lineTo(sx + 4.5, sy);
+  ctx.lineTo(sx + 1.3, sy + 1.3);
+  ctx.lineTo(sx, sy + 4.5);
+  ctx.lineTo(sx - 1.3, sy + 1.3);
+  ctx.lineTo(sx - 4.5, sy);
+  ctx.lineTo(sx - 1.3, sy - 1.3);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawCatDomainStage(
+  ctx: CanvasRenderingContext2D,
+  caster: Fighter,
+  frame: number,
+): void {
+  const fade = Math.min(1, caster.domainFrames / 20);
+  ctx.save();
+
+  // 1. 深靛紫夜樱天空
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, ARENA_MIN_Y);
+  skyGrad.addColorStop(0, '#0C1026');
+  skyGrad.addColorStop(0.55, '#1D1E42');
+  skyGrad.addColorStop(1, '#3B2854');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, STAGE_WIDTH, ARENA_MIN_Y + 20);
+
+  // 2. 巨大樱月 + 旋转结界法阵
+  const moonX = STAGE_WIDTH * 0.5;
+  const moonY = 152;
+  const moonGlow = ctx.createRadialGradient(moonX, moonY, 18, moonX, moonY, 170);
+  moonGlow.addColorStop(0, 'rgba(255, 241, 242, 0.92)');
+  moonGlow.addColorStop(0.42, 'rgba(244, 182, 194, 0.48)');
+  moonGlow.addColorStop(1, 'rgba(244, 182, 194, 0)');
+  ctx.fillStyle = moonGlow;
+  ctx.beginPath();
+  ctx.arc(moonX, moonY, 170, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#FFF1F2';
+  ctx.beginPath();
+  ctx.arc(moonX, moonY, 74, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 缓慢旋转的樱粉结界环
+  ctx.save();
+  ctx.translate(moonX, moonY);
+  ctx.rotate(frame * 0.008);
+  ctx.strokeStyle = 'rgba(244, 182, 194, 0.72)';
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([14, 10]);
+  ctx.beginPath();
+  ctx.arc(0, 0, 108, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.strokeStyle = 'rgba(147, 197, 253, 0.45)';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(0, 0, 126, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // 3. 远景连绵山影与神社轮廓
+  ctx.fillStyle = '#171936';
+  ctx.beginPath();
+  ctx.moveTo(0, ARENA_MIN_Y);
+  ctx.lineTo(0, 295);
+  ctx.quadraticCurveTo(220, 230, 440, 288);
+  ctx.quadraticCurveTo(680, 245, 920, 282);
+  ctx.quadraticCurveTo(1120, 232, STAGE_WIDTH, 286);
+  ctx.lineTo(STAGE_WIDTH, ARENA_MIN_Y);
+  ctx.closePath();
+  ctx.fill();
+
+  // 4. 远景「猫野大行军」：缓缓奔跑/列队巡游的白色灵猫剪影！
+  for (let i = 0; i < 6; i++) {
+    const speed = 1.35 + (i % 3) * 0.45;
+    const cx = ((i * 230 + frame * speed) % (STAGE_WIDTH + 140)) - 70;
+    const bob = Math.abs(Math.sin(frame * 0.14 + i * 1.4)) * 7;
+    const cy = 338 - bob;
+    const s = 0.75 + (i % 3) * 0.18;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(s, s);
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.34)';
+    // 猫身 + 猫头 + 尖耳 + 翘尾
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 28, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(24, -10, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(16, -18);
+    ctx.lineTo(20, -30);
+    ctx.lineTo(25, -19);
+    ctx.moveTo(24, -19);
+    ctx.lineTo(31, -30);
+    ctx.lineTo(33, -16);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.38)';
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-24, -4);
+    ctx.quadraticCurveTo(-40, -24, -30, -34);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 5. 两侧朱红神社鸟居 + 石灯笼
+  for (const tx of [210, STAGE_WIDTH - 210]) {
+    ctx.fillStyle = '#9F1239';
+    ctx.fillRect(tx - 66, 224, 14, 162);
+    ctx.fillRect(tx + 52, 224, 14, 162);
+    ctx.fillStyle = '#BE123C';
+    ctx.fillRect(tx - 84, 214, 168, 14);
+    ctx.fillStyle = '#1E1B3A';
+    ctx.fillRect(tx - 88, 208, 176, 8);
+    ctx.fillStyle = '#9F1239';
+    ctx.fillRect(tx - 74, 252, 148, 10);
+  }
+  for (const lx of [390, STAGE_WIDTH - 390]) {
+    ctx.fillStyle = '#2A2F4F';
+    ctx.fillRect(lx - 6, 318, 12, 66);
+    ctx.fillRect(lx - 14, 304, 28, 16);
+    ctx.fillStyle = '#FDE68A';
+    ctx.fillRect(lx - 7, 307, 14, 10);
+    ctx.fillStyle = '#1E243B';
+    ctx.beginPath();
+    ctx.moveTo(lx - 20, 305);
+    ctx.lineTo(lx, 290);
+    ctx.lineTo(lx + 20, 305);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 6. 神社夜樱石板战斗地面（透视石砖 + 中央猫爪纹章 + 发光结界边界）
+  const floorGrad = ctx.createLinearGradient(0, ARENA_MIN_Y, 0, STAGE_HEIGHT);
+  floorGrad.addColorStop(0, '#222645');
+  floorGrad.addColorStop(0.55, '#191C36');
+  floorGrad.addColorStop(1, '#101225');
+  ctx.fillStyle = floorGrad;
+  ctx.fillRect(0, ARENA_MIN_Y, STAGE_WIDTH, STAGE_HEIGHT - ARENA_MIN_Y);
+
+  // 石板透视网格线
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+  ctx.lineWidth = 1.5;
+  for (let y = ARENA_MIN_Y + 42; y < STAGE_HEIGHT; y += 52) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(STAGE_WIDTH, y);
+    ctx.stroke();
+  }
+  for (let i = -5; i <= 5; i++) {
+    ctx.beginPath();
+    ctx.moveTo(STAGE_WIDTH / 2 + i * 115, ARENA_MIN_Y);
+    ctx.lineTo(STAGE_WIDTH / 2 + i * 190, STAGE_HEIGHT);
+    ctx.stroke();
+  }
+
+  // 地面中央巨型半透明樱粉猫爪领域法阵（呼吸发光 + 外圈符文旋转）
+  const pulse = 0.85 + Math.sin(frame * 0.08) * 0.15;
+  ctx.save();
+  ctx.translate(STAGE_WIDTH / 2, (ARENA_MIN_Y + ARENA_MAX_Y) / 2);
+  ctx.strokeStyle = `rgba(244, 182, 194, ${0.42 * fade * pulse})`;
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 260, 88, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = `rgba(147, 197, 253, ${0.26 * fade * pulse})`;
+  ctx.lineWidth = 1.8;
+  ctx.setLineDash([18, 12]);
+  ctx.lineDashOffset = -frame * 1.1;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 294, 100, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = `rgba(244, 182, 194, ${0.11 * fade * pulse})`;
+  ctx.beginPath();
+  ctx.ellipse(0, 8, 72, 26, 0, 0, Math.PI * 2);
+  ctx.fill();
+  for (const [ox, oy] of [
+    [-86, -24],
+    [-30, -38],
+    [30, -38],
+    [86, -24],
+  ]) {
+    ctx.beginPath();
+    ctx.ellipse(ox, oy, 26, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 发光结界边界线
+  ctx.strokeStyle = `rgba(244, 182, 194, ${0.72 * fade})`;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(ARENA_MIN_X, ARENA_MIN_Y);
+  ctx.lineTo(ARENA_MAX_X, ARENA_MIN_Y);
+  ctx.moveTo(ARENA_MIN_X, ARENA_MAX_Y);
+  ctx.lineTo(ARENA_MAX_X, ARENA_MAX_Y);
+  ctx.stroke();
+
+  // 7. 漫天飘落樱花花瓣与星尘
+  for (let i = 0; i < 26; i++) {
+    const px = ((i * 157 + frame * (2.0 + (i % 3) * 0.6)) % (STAGE_WIDTH + 80)) - 40;
+    const py = ((i * 89 + frame * (1.5 + (i % 4) * 0.45)) % (STAGE_HEIGHT - 40)) + 20;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(frame * 0.05 + i);
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 241, 242, 0.78)' : 'rgba(244, 182, 194, 0.72)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 7.5, 3.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawWarningZone(
+  ctx: CanvasRenderingContext2D,
+  wz: WarningZone,
+  frame: number,
+): void {
+  const progress = 1 - wz.timer / Math.max(1, wz.maxTimer);
+  const pulse = 0.72 + Math.sin(frame * 0.4) * 0.16;
+  ctx.save();
+  ctx.translate(wz.x, wz.y);
+
+  if (wz.kind === 'cat_claw') {
+    // 领域·猫野大行军：超大范围猫爪预警路线 + 高空下压爪影
+    ctx.fillStyle = `rgba(190, 24, 93, ${0.2 + progress * 0.22})`;
+    ctx.strokeStyle = `rgba(244, 182, 194, ${pulse})`;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, wz.radiusX, wz.radiusY, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 随倒计时扩散的实心危险区
+    ctx.fillStyle = `rgba(244, 114, 182, ${0.28 + progress * 0.36})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, wz.radiusX * progress, wz.radiusY * progress, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 4 道斜向猫爪抓击路线标线
+    ctx.strokeStyle = `rgba(255, 241, 242, ${0.65 + progress * 0.35})`;
+    ctx.lineWidth = 3;
+    for (let i = -1.5; i <= 1.5; i += 1) {
+      const ox = i * (wz.radiusX * 0.32);
+      ctx.beginPath();
+      ctx.moveTo(ox - 24, -wz.radiusY * 0.65);
+      ctx.lineTo(ox + 24, wz.radiusY * 0.65);
+      ctx.stroke();
+    }
+
+    // 上方急速压下的白色向下垂落巨猫爪虚影
+    const dropY = -220 * (1 - progress) - 24;
+    ctx.save();
+    ctx.translate(0, dropY);
+    ctx.globalAlpha = 0.42 + progress * 0.5;
+    ctx.fillStyle = '#F8FAFC';
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 56, 38, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // 淡樱粉主肉垫
+    ctx.fillStyle = '#F9C6D0';
+    ctx.beginPath();
+    ctx.ellipse(0, 6, 26, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // 4 根向下垂落的白色爪指
+    for (let i = -1.5; i <= 1.5; i += 1) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.beginPath();
+      ctx.ellipse(i * 26, 32, 13, 19, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#F9C6D0';
+      ctx.beginPath();
+      ctx.ellipse(i * 26, 30, 6.5, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.restore();
+    return;
+  }
+
+  // 外圈红色警示范围
+  ctx.fillStyle = `rgba(244, 63, 94, ${0.18 + progress * 0.16})`;
+  ctx.strokeStyle = `rgba(251, 113, 133, ${pulse})`;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, wz.radiusX, wz.radiusY, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // 内部随倒计时扩散的实心填充圈（填满即引爆）
+  ctx.fillStyle = `rgba(244, 63, 94, ${0.32 + progress * 0.35})`;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, wz.radiusX * progress, wz.radiusY * progress, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawProjectile(
+  ctx: CanvasRenderingContext2D,
+  p: Projectile,
+  state: GameState,
+  frame: number,
+): void {
+  ctx.save();
+  ctx.translate(p.x, p.y - p.z);
+
+  // 琴吹未夜 M45A1 高速穿甲弹渲染
+  if (p.visual === 'm45a1_bullet') {
+    const dir = p.facing;
+    // 弹道尾迹
+    const grad = ctx.createLinearGradient(-dir * 42, 0, dir * 10, 0);
+    grad.addColorStop(0, 'rgba(194, 166, 121, 0)');
+    grad.addColorStop(0.65, 'rgba(194, 166, 121, 0.78)');
+    grad.addColorStop(1, '#fef9c3');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 4.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-dir * 42, 0);
+    ctx.lineTo(dir * 8, 0);
+    ctx.stroke();
+
+    // 弹头高光
+    ctx.fillStyle = '#C2A679';
+    ctx.beginPath();
+    ctx.ellipse(dir * 5, 0, 8, 3.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.ellipse(dir * 7, 0, 4, 1.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  // PVE Boss 专属弹幕渲染（高辨识度、扁平动漫风）
+  if (p.isDanmaku) {
+    if (p.visual === 'aim_shard') {
+      const ang = Math.atan2(p.vy ?? 0, p.vx);
+      ctx.rotate(ang);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.moveTo(18, 0);
+      ctx.lineTo(-4, -9);
+      ctx.lineTo(-14, 0);
+      ctx.lineTo(-4, 9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = p.coreColor;
+      ctx.beginPath();
+      ctx.arc(2, 0, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    if (p.visual === 'ring_note') {
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 12, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = p.coreColor;
+      ctx.beginPath();
+      ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    // 默认 orb 弹幕
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(0, 0, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = p.coreColor;
+    ctx.beginPath();
+    ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  const owner = state.fighters[p.owner];
+  if (owner.config.visualStyle === 'tianxi') {
+    ctx.scale(p.facing, 1);
+    ctx.lineCap = 'round';
+    if (p.skillId === 'atk1') {
+      // 1A：渐层暮紫-银紫三层音波月牙 + 拖尾柔光 + 前端四芒星芒
+      const aura = ctx.createRadialGradient(4, 0, 4, 0, 0, 32);
+      aura.addColorStop(0, 'rgba(243, 232, 255, 0.5)');
+      aura.addColorStop(0.55, 'rgba(167, 139, 250, 0.26)');
+      aura.addColorStop(1, 'rgba(45, 43, 64, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, 32, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 后层深暮紫余波弧
+      ctx.strokeStyle = 'rgba(139, 92, 246, 0.58)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(-14, 0, 26, -0.82, 0.82);
+      ctx.stroke();
+
+      // 中层淡星紫主音波弧
+      ctx.strokeStyle = '#C4B5FD';
+      ctx.lineWidth = 6.5;
+      ctx.beginPath();
+      ctx.arc(2, 0, 22, -0.92, 0.92);
+      ctx.stroke();
+
+      // 前层纯白高光锋弧
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(12, 0, 15, -0.84, 0.84);
+      ctx.stroke();
+
+      // 弹体前端微星芒
+      const glint = 5.5 + Math.sin(frame * 0.6) * 1.4;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.moveTo(27, -glint);
+      ctx.lineTo(28.6, -1.6);
+      ctx.lineTo(27 + glint, 0);
+      ctx.lineTo(28.6, 1.6);
+      ctx.lineTo(27, glint);
+      ctx.lineTo(25.4, 1.6);
+      ctx.lineTo(27 - glint, 0);
+      ctx.lineTo(25.4, -1.6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    // 小恬溪发射的轻盈银紫双层音波弧 + 柔光
+    const miniGlow = ctx.createRadialGradient(2, 0, 2, 0, 0, 18);
+    miniGlow.addColorStop(0, 'rgba(233, 213, 255, 0.45)');
+    miniGlow.addColorStop(1, 'rgba(196, 181, 253, 0)');
+    ctx.fillStyle = miniGlow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 18, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#A78BFA';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(-2, 0, 15, -0.85, 0.85);
+    ctx.stroke();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(5, 0, 10, -0.78, 0.78);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (owner.config.visualStyle === 'chen') {
+    // 泷泽 辰 2技能：冰蓝银白多层月牙拔刀剑气 + 边缘夜樱粉高光
+    ctx.scale(p.facing, 1);
+
+    // 外层冷冰蓝柔光气场
+    const waveGlow = ctx.createRadialGradient(4, 0, 6, 4, 0, 48);
+    waveGlow.addColorStop(0, 'rgba(224, 242, 254, 0.55)');
+    waveGlow.addColorStop(0.55, 'rgba(96, 165, 250, 0.3)');
+    waveGlow.addColorStop(1, 'rgba(96, 165, 250, 0)');
+    ctx.fillStyle = waveGlow;
+    ctx.beginPath();
+    ctx.ellipse(2, 0, 42, 48, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 后拖速度风切线
+    ctx.strokeStyle = 'rgba(147, 197, 253, 0.58)';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-42, -24);
+    ctx.lineTo(-4, -22);
+    ctx.moveTo(-48, 0);
+    ctx.lineTo(-2, 0);
+    ctx.moveTo(-40, 24);
+    ctx.lineTo(-4, 22);
+    ctx.stroke();
+
+    // 锋利月牙斩波填充主体（冰蓝渐变到纯白锋刃）
+    const bladeGrad = ctx.createLinearGradient(-16, 0, 32, 0);
+    bladeGrad.addColorStop(0, 'rgba(96, 165, 250, 0.25)');
+    bladeGrad.addColorStop(0.55, 'rgba(147, 197, 253, 0.92)');
+    bladeGrad.addColorStop(1, '#FFFFFF');
+    ctx.fillStyle = bladeGrad;
+    ctx.beginPath();
+    ctx.arc(-8, 0, 40, -1.12, 1.12);
+    ctx.arc(-20, 0, 34, 0.98, -0.98, true);
+    ctx.closePath();
+    ctx.fill();
+
+    // 亮白锋刃内芯弧线
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.arc(-4, 0, 37, -1.0, 1.0);
+    ctx.stroke();
+
+    // 边缘一抹夜樱粉高光尾弧
+    ctx.strokeStyle = 'rgba(244, 182, 194, 0.88)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(-18, 0, 33, -0.92, 0.92);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (owner.config.visualStyle === 'beisheng') {
+    if (p.skillId === 'atk1') {
+      // 1A：潮流漫画奶泡弹
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#0284C7';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, 0, Math.PI * 2);
+      ctx.arc(-9, -6, 9, 0, Math.PI * 2);
+      ctx.arc(9, 5, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    if (p.skillId === 'skill1') {
+      // 1技能：极速音爆奶瓶炮
+      ctx.save();
+      ctx.scale(p.facing, 1);
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(36, 0);
+      ctx.lineTo(-26, -24);
+      ctx.moveTo(36, 0);
+      ctx.lineTo(-26, 24);
+      ctx.stroke();
+      ctx.rotate(Math.PI / 2);
+      drawComicMilkBottle(ctx, 1.35);
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
+
+    // 5A：高速旋转巨型奶瓶
+    ctx.rotate(frame * 0.38 * p.facing);
+    drawComicMilkBottle(ctx, 1.85);
+    ctx.restore();
+    return;
+  }
+
+  // 其他角色能量飞行道具
+  const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, p.width * 0.58);
+  grad.addColorStop(0, p.coreColor);
+  grad.addColorStop(0.55, p.color);
+  grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(0, 0, p.width * 0.58, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.rotate(frame * 0.45 * p.facing);
+  ctx.fillStyle = p.coreColor;
+  for (let i = 0; i < 4; i++) {
+    ctx.rotate(Math.PI / 2);
+    ctx.beginPath();
+    ctx.moveTo(0, -6);
+    ctx.lineTo(26, 0);
+    ctx.lineTo(0, 6);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function drawForegroundEffect(
+  ctx: CanvasRenderingContext2D,
+  e: EffectEvent,
+): void {
+  const ratio = e.life / e.maxLife;
+  ctx.save();
+
+  if (e.kind === 'hitSpark' || e.kind === 'guardSpark') {
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const radius = (1 - ratio) * 48 + 14;
+    ctx.strokeStyle = e.kind === 'guardSpark' ? '#38BDF8' : '#0284C7';
+    ctx.lineWidth = 4;
+    for (let i = 0; i < 6; i++) {
+      const ang = (i * Math.PI) / 3 + 0.3;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ang) * 6, Math.sin(ang) * 6);
+      ctx.lineTo(Math.cos(ang) * radius, Math.sin(ang) * radius);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(0, 0, 10 * ratio + 3, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (e.kind === 'perfectGuardFlash') {
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const r = (1 - ratio) * 86 + 26;
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (e.kind === 'sonicPillar') {
+    // 恬溪 2A：敌方脚下双层紫白星芒底座 + 螺旋光带上升银紫音波柱
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const p = 1 - ratio;
+    const h = 162 * (0.72 + p * 0.35);
+    // 外层淡星紫光柱
+    const grad = ctx.createLinearGradient(0, 0, 0, -h);
+    grad.addColorStop(0, 'rgba(167, 139, 250, 0.85)');
+    grad.addColorStop(0.55, 'rgba(233, 213, 255, 0.68)');
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.roundRect(-32, -h, 64, h, 22);
+    ctx.fill();
+    // 中心纯白音核柱
+    const coreGrad = ctx.createLinearGradient(0, 0, 0, -h * 0.9);
+    coreGrad.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+    coreGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.roundRect(-11, -h * 0.9, 22, h * 0.9, 10);
+    ctx.fill();
+    // 上升螺旋音环（3 道）
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.86)';
+    ctx.lineWidth = 2.4;
+    for (let i = 0; i < 3; i++) {
+      const yy = -18 - i * 40 - p * 34;
+      ctx.beginPath();
+      ctx.ellipse(0, yy, 28 + i * 4, 8, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // 脚下双层星芒扩散底环
+    ctx.strokeStyle = '#C4B5FD';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 36 + p * 26, 13 + p * 8, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 22 + p * 16, 7 + p * 5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (e.kind === 'sonicSkyDrop') {
+    // 恬溪 3A：高空星芒聚光竖柱砸落 + 落地双层扩散音波环
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const p = 1 - ratio;
+    const w = 74 * (0.72 + ratio * 0.34);
+    const grad = ctx.createLinearGradient(0, -300, 0, 0);
+    grad.addColorStop(0, 'rgba(167, 139, 250, 0.04)');
+    grad.addColorStop(0.4, 'rgba(233, 213, 255, 0.72)');
+    grad.addColorStop(0.85, 'rgba(196, 181, 253, 0.9)');
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0.95)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(-w / 2, -300, w, 300);
+    // 亮白内芯束
+    ctx.fillStyle = `rgba(255, 255, 255, ${0.58 * ratio})`;
+    ctx.fillRect(-w * 0.18, -290, w * 0.36, 290);
+    // 下压声波横纹环
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2.8;
+    for (let i = 0; i < 4; i++) {
+      const yy = -26 - i * 62 + p * 48;
+      ctx.beginPath();
+      ctx.ellipse(0, yy, w * (0.52 + i * 0.04), 9, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // 落地双层扩散环 + 中心十字星芒
+    ctx.strokeStyle = '#A78BFA';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 44 + p * 44, 16 + p * 12, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 26 + p * 24, 9 + p * 6, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (e.kind === 'sonicBomb') {
+    // 恬溪 4A：多层渐变银紫音爆球 + 十字星芒射线
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const p = 1 - ratio;
+    const r = 34 + p * 70;
+    const bg = ctx.createRadialGradient(0, 0, 4, 0, 0, r);
+    bg.addColorStop(0, `rgba(255, 255, 255, ${0.9 * ratio})`);
+    bg.addColorStop(0.45, `rgba(233, 213, 255, ${0.72 * ratio})`);
+    bg.addColorStop(0.8, `rgba(167, 139, 250, ${0.35 * ratio})`);
+    bg.addColorStop(1, 'rgba(45, 43, 64, 0)');
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    // 外圈亮紫环 + 内圈白环
+    ctx.strokeStyle = '#A78BFA';
+    ctx.lineWidth = 5 * ratio + 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2.5 * ratio + 0.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.56, 0, Math.PI * 2);
+    ctx.stroke();
+    // 十字四芒星射线
+    const ray = r * 1.15;
+    ctx.fillStyle = `rgba(255, 255, 255, ${0.85 * ratio})`;
+    ctx.beginPath();
+    ctx.moveTo(0, -ray);
+    ctx.lineTo(7 * ratio, -7 * ratio);
+    ctx.lineTo(ray, 0);
+    ctx.lineTo(7 * ratio, 7 * ratio);
+    ctx.lineTo(0, ray);
+    ctx.lineTo(-7 * ratio, 7 * ratio);
+    ctx.lineTo(-ray, 0);
+    ctx.lineTo(-7 * ratio, -7 * ratio);
+    ctx.closePath();
+    ctx.fill();
+  } else if (e.kind === 'phaseTrail') {
+    // 恬溪 2 技能：化声穿身双层折跃声波环
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const p = 1 - ratio;
+    ctx.strokeStyle = e.color;
+    ctx.lineWidth = 4.2 * ratio + 1;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 24 + p * 46, 54 * ratio + 14, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2 * ratio + 0.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 14 + p * 28, 36 * ratio + 8, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (e.kind === 'substitutionPoof') {
+    // 替身脱身烟雾与疾风环
+    ctx.translate(e.x, e.y - e.z);
+    const prog = 1 - ratio;
+    ctx.globalAlpha = ratio * 0.9;
+    ctx.fillStyle = e.color;
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + prog * 0.8;
+      const dist = 10 + prog * 34;
+      const rad = (14 + (i % 2) * 5) * ratio;
+      ctx.beginPath();
+      ctx.arc(Math.cos(ang) * dist, Math.sin(ang) * dist * 0.72, Math.max(2, rad), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 3 * ratio;
+    ctx.beginPath();
+    ctx.arc(0, 0, 18 + prog * 42, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (e.kind === 'catClawStrike') {
+    // 泷泽 辰：巨型猫爪落击 + 双层地面冲击波 + 四道高对比度裂爪痕
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const spread = 1 - ratio;
+
+    // 地面冲击光晕与双层椭圆波纹
+    const impactGlow = ctx.createRadialGradient(0, 12, 8, 0, 12, 110 + spread * 50);
+    impactGlow.addColorStop(0, `rgba(255, 241, 242, ${0.55 * ratio})`);
+    impactGlow.addColorStop(0.5, `rgba(244, 182, 194, ${0.32 * ratio})`);
+    impactGlow.addColorStop(1, 'rgba(244, 182, 194, 0)');
+    ctx.fillStyle = impactGlow;
+    ctx.beginPath();
+    ctx.ellipse(0, 12, 110 + spread * 55, 42 + spread * 24, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#F4B6C2';
+    ctx.lineWidth = 5.5 * ratio + 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 12, 85 + spread * 84, 34 + spread * 30, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2.6 * ratio + 1;
+    ctx.beginPath();
+    ctx.ellipse(0, 12, 54 + spread * 54, 22 + spread * 18, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 四道凌厉深靛外描 + 樱粉过渡 + 纯白内芯裂爪痕
+    ctx.lineCap = 'round';
+    for (let i = -1.5; i <= 1.5; i += 1) {
+      const ox = i * 35;
+      const topY = -104 + Math.abs(i) * 8;
+      const botY = 28 + Math.abs(i) * 4;
+      ctx.strokeStyle = '#1E293B';
+      ctx.lineWidth = 13 * ratio + 2.5;
+      ctx.beginPath();
+      ctx.moveTo(ox - 32, topY);
+      ctx.quadraticCurveTo(ox + 4, (topY + botY) * 0.45, ox + 28, botY);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#FB7185';
+      ctx.lineWidth = 8 * ratio + 1.5;
+      ctx.beginPath();
+      ctx.moveTo(ox - 28, topY + 4);
+      ctx.quadraticCurveTo(ox + 4, (topY + botY) * 0.45, ox + 25, botY - 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#FFF1F2';
+      ctx.lineWidth = 3.8 * ratio + 1;
+      ctx.beginPath();
+      ctx.moveTo(ox - 24, topY + 8);
+      ctx.quadraticCurveTo(ox + 4, (topY + botY) * 0.45, ox + 22, botY - 4);
+      ctx.stroke();
+    }
+  } else if (e.kind === 'domainBurst') {
+    // 领域展开结界大爆发：三层扩散结界环 + 樱月光柱 + 放射符纹线
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const p = 1 - ratio;
+
+    // 垂直冲天夜樱光柱（瞬时爆发感）
+    const pillarW = (1 - p * 0.4) * 140;
+    const pillarGrad = ctx.createLinearGradient(0, 20, 0, -340);
+    pillarGrad.addColorStop(0, `rgba(255, 241, 242, ${0.7 * ratio})`);
+    pillarGrad.addColorStop(0.45, `rgba(244, 182, 194, ${0.42 * ratio})`);
+    pillarGrad.addColorStop(1, 'rgba(147, 197, 253, 0)');
+    ctx.fillStyle = pillarGrad;
+    ctx.fillRect(-pillarW / 2, -340, pillarW, 360);
+
+    // 三层扩散结界椭圆
+    ctx.strokeStyle = '#F4B6C2';
+    ctx.lineWidth = 9 * ratio + 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 44 + p * 480, 22 + p * 205, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 4.5 * ratio + 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 28 + p * 380, 14 + p * 160, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#93C5FD';
+    ctx.lineWidth = 3 * ratio + 1;
+    ctx.setLineDash([16, 12]);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 18 + p * 310, 9 + p * 130, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else if (e.kind === 'parryFlash') {
+    // 琴吹未夜 2 技能强化招架弹反闪光（青绿菱形十字 + 扩散环）
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const expand = 1 - ratio;
+    ctx.strokeStyle = e.color;
+    ctx.lineWidth = 5 * ratio + 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 26 + expand * 74, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4 * ratio + 1;
+    const arm = 36 + expand * 52;
+    ctx.beginPath();
+    ctx.moveTo(-arm, 0);
+    ctx.lineTo(arm, 0);
+    ctx.moveTo(0, -arm);
+    ctx.lineTo(0, arm);
+    ctx.stroke();
+  } else if (e.kind === 'muzzleFlash') {
+    // 琴吹未夜 M45A1 枪口焰
+    ctx.translate(e.x, e.y - e.z);
+    ctx.scale(e.facing ?? 1, 1);
+    ctx.globalAlpha = ratio;
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(26 * ratio + 8, -9 * ratio);
+    ctx.lineTo(14 * ratio + 4, 0);
+    ctx.lineTo(26 * ratio + 8, 9 * ratio);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(6, 0, 5 * ratio + 2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (e.kind === 'bladeSlash') {
+    // 琴吹未夜短刀切态 / 弹反 / 二段斩击刀光
+    ctx.translate(e.x, e.y - e.z);
+    ctx.scale(e.facing ?? 1, 1);
+    ctx.globalAlpha = ratio;
+    ctx.strokeStyle = e.color;
+    ctx.lineWidth = 6 * ratio + 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-26, -34);
+    ctx.quadraticCurveTo(22, -4, 34, 28);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.5 * ratio + 1;
+    ctx.beginPath();
+    ctx.moveTo(-20, -28);
+    ctx.quadraticCurveTo(18, -2, 28, 22);
+    ctx.stroke();
+  } else if (e.kind === 'guardBreakBurst' || e.kind === 'yellowGuard') {
+    ctx.translate(e.x, e.y - e.z);
+    ctx.strokeStyle = e.color;
+    ctx.globalAlpha = ratio;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, 0, (1 - ratio) * 82 + 20, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (e.kind === 'skill3Flash') {
+    ctx.globalAlpha = Math.min(1, ratio * 1.6);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fillRect(0, STAGE_HEIGHT * 0.32, STAGE_WIDTH, 76);
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'italic 900 38px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(e.text ?? '三技能爆发!', STAGE_WIDTH / 2, STAGE_HEIGHT * 0.32 + 52);
+  } else if (e.kind === 'floatingText' && e.text) {
+    const rise = (1 - ratio) * 38;
+    ctx.globalAlpha = Math.min(1, ratio * 1.5);
+    ctx.font = 'bold 20px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+    ctx.strokeText(e.text, e.x, e.y - e.z - rise);
+    ctx.fillStyle = e.color;
+    ctx.fillText(e.text, e.x, e.y - e.z - rise);
+  }
+
+  ctx.restore();
+}
+
+function drawBox3DDebug(
+  ctx: CanvasRenderingContext2D,
+  box: Box3D,
+  stroke: string,
+  fill: string,
+): void {
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(box.x, box.y - box.depthY, box.w, box.depthY * 2);
+  ctx.strokeRect(box.x, box.y - box.depthY, box.w, box.depthY * 2);
+
+  const topY = box.y - box.z - box.h;
+  ctx.fillRect(box.x, topY, box.w, box.h);
+  ctx.strokeRect(box.x, topY, box.w, box.h);
+}
+
+function drawDebugBoxes(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+): void {
+  for (const f of state.fighters) {
+    drawBox3DDebug(
+      ctx,
+      getFighterHurtbox(f),
+      'rgba(74, 222, 128, 0.95)',
+      'rgba(74, 222, 128, 0.14)',
+    );
+    const hitbox = getActiveHitbox(f);
+    if (hitbox) {
+      drawBox3DDebug(
+        ctx,
+        hitbox,
+        'rgba(248, 113, 113, 0.98)',
+        'rgba(248, 113, 113, 0.25)',
+      );
+    }
+
+    const buffSummary =
+      f.buffs.length > 0
+        ? f.buffs.map((b) => `${BUFF_REGISTRY[b.id].shortLabel}x${b.stacks}`).join(' ')
+        : 'no-buff';
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.fillRect(f.x - 92, f.y + 12, 184, 56);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '11px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(
+      `${f.state}${f.currentSkill ? ':' + f.currentSkill : ''} f=${f.stateFrame} dash=${f.dashFrames}`,
+      f.x,
+      f.y + 27,
+    );
+    ctx.fillText(
+      `E=${f.energy.toFixed(1)} G=${Math.round(f.guardGauge)} prot=${Math.round(f.protection)}`,
+      f.x,
+      f.y + 43,
+    );
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(buffSummary, f.x, f.y + 59);
+  }
+
+  for (const p of state.projectiles) {
+    drawBox3DDebug(
+      ctx,
+      getProjectileHitbox(p),
+      'rgba(251, 146, 60, 0.95)',
+      'rgba(251, 146, 60, 0.22)',
+    );
+  }
+}

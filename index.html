@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>放学后决斗场 · AFTER SCHOOL ARENA</title>
+  </head>
+  <body>
+    <div id="app">
+      <main class="stage-wrap">
+        <!-- 独立主界面 / 大厅专属校园动漫背景（进入战斗后切换为战斗场地 Canvas） -->
+        <div id="menuBackdrop" class="menu-backdrop" aria-hidden="true">
+          <div class="backdrop-sky"></div>
+          <div class="backdrop-sun"></div>
+          <div class="backdrop-dots"></div>
+          <div class="backdrop-stripes"></div>
+          <div class="backdrop-skyline"></div>
+          <div class="backdrop-petals">
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+          </div>
+        </div>
+
+        <!-- 场景切换动漫转场遮罩 -->
+        <div id="sceneTransition" class="scene-transition" aria-hidden="true"></div>
+
+        <!-- 真正的战斗场地画布（仅在开始游戏后显示） -->
+        <canvas id="gameCanvas" width="1280" height="720"></canvas>
+
+        <!-- 战斗中右上角轻量悬浮工具栏 -->
+        <div id="battleQuickBar" class="battle-quick-bar hidden">
+          <button id="quickAudioBtn" type="button" class="pill-btn">音效: 开</button>
+          <button id="quickTouchBtn" type="button" class="pill-btn">触控: 自动</button>
+          <button id="quickHitboxBtn" type="button" class="pill-btn">判定框</button>
+          <button id="quickPauseBtn" type="button" class="pill-btn accent">菜单</button>
+        </div>
+
+        <!-- 剧情对战专属：目标提示与随身药剂栏（回血/能量各 2 次） -->
+        <div id="storyPotionBar" class="story-potion-bar hidden">
+          <div id="storyObjectiveTag" class="story-objective-tag">剧情对战</div>
+          <div class="story-potion-btns">
+            <button id="hpPotionBtn" type="button" class="potion-btn hp" title="快捷键 1：回复 35% 生命值">
+              <span class="potion-key">1</span>
+              <span class="potion-icon">+</span>
+              <span class="potion-name">回血药剂</span>
+              <span id="hpPotionCount" class="potion-count">2/2</span>
+            </button>
+            <button id="energyPotionBtn" type="button" class="potion-btn energy" title="快捷键 2：回复 6 点能量">
+              <span class="potion-key">2</span>
+              <span class="potion-icon">⚡</span>
+              <span class="potion-name">能量药剂</span>
+              <span id="energyPotionCount" class="potion-count">2/2</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 0. 独立标题启动页 (Title Screen) -->
+        <section id="titleScreen" class="overlay-screen title-screen">
+          <div class="title-hero">
+            <div class="title-ribbon">AFTER SCHOOL ACTION · PVE DANMAKU &amp; PVP</div>
+            <h1 class="hero-logo">
+              <span class="hero-logo-cn">放学后决斗场</span>
+              <span class="hero-logo-en">AFTER SCHOOL ARENA</span>
+            </h1>
+            <p class="hero-tagline">
+              夕阳天台 · 弹幕交锋 · 校园大世界序幕
+            </p>
+
+            <div class="hero-cta-wrap">
+              <button id="pressStartBtn" type="button" class="press-start-btn">
+                <span class="press-start-shine" aria-hidden="true"></span>
+                <span class="press-start-text">开始游戏</span>
+                <span class="press-start-sub">PRESS START</span>
+              </button>
+              <div class="hero-key-hint">点击按钮或按 <kbd>Enter</kbd> / <kbd>Space</kbd> 进入大厅</div>
+            </div>
+          </div>
+
+          <div class="title-footer">
+            <span class="title-ver">VER 0.4 · PVE &amp; STORY PROTOTYPE</span>
+            <div class="title-footer-actions">
+              <button id="titleGuideBtn" type="button" class="pill-btn">操作与机制</button>
+              <button id="titleTouchBtn" type="button" class="pill-btn">触控: 自动</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 1. 模式选择大厅 (Mode Hub) -->
+        <section id="homeScreen" class="overlay-screen hub-screen hidden">
+          <div class="hub-shell">
+            <header class="hub-topbar">
+              <div class="hub-brand">
+                <button id="backToTitleBtn" type="button" class="hub-back-btn">← 标题页</button>
+                <div class="hub-brand-text">
+                  <span class="hub-brand-cn">放学后决斗场</span>
+                  <span class="hub-brand-en">MODE SELECT HUB</span>
+                </div>
+              </div>
+
+              <div class="hub-level-wrap">
+                <span id="hubLevelBadge" class="hub-level-badge">Lv.1</span>
+                <div class="hub-exp-bar">
+                  <div id="hubExpFill" class="hub-exp-fill" style="width: 0%"></div>
+                </div>
+                <span id="hubExpText" class="hub-exp-text">0 / 100 EXP</span>
+              </div>
+
+              <div class="hub-difficulty-wrap">
+                <span class="hub-diff-label">难度</span>
+                <div id="hubDifficultyTabs" class="hub-diff-tabs"></div>
+              </div>
+
+              <div class="hub-top-actions">
+                <button id="openEquipBtn" type="button" class="pill-btn accent">
+                  装备库 <span id="hubEquipBtnCount">1/3</span>
+                </button>
+                <button id="homeGuideBtn" type="button" class="pill-btn">操作与机制</button>
+                <button id="homeTouchBtn" type="button" class="pill-btn">触控: 自动</button>
+              </div>
+            </header>
+
+            <div class="hub-grid">
+              <button id="enterStoryBtn" type="button" class="poster-card poster-story">
+                <div class="poster-bg-num" aria-hidden="true">01</div>
+                <div class="poster-badge">PVE 主线 · 可带装备</div>
+                <div class="poster-body">
+                  <div class="poster-kicker">STORY CAMPAIGN</div>
+                  <h2 class="poster-title">剧情模式</h2>
+                  <p class="poster-desc">章节演出与剧情 Boss 战，可携带副本装备与 2 瓶药剂，获胜得经验。</p>
+                </div>
+                <div class="poster-cta">进入章节 →</div>
+              </button>
+
+              <button id="enterDungeonBtn" type="button" class="poster-card poster-dungeon">
+                <div class="poster-bg-num" aria-hidden="true">02</div>
+                <div class="poster-badge">PVE 刷装 · 经验</div>
+                <div class="poster-body">
+                  <div class="poster-kicker">DUNGEON RAID</div>
+                  <h2 class="poster-title">副本挑战</h2>
+                  <p class="poster-desc">4 档阶梯弹幕首领副本，通关必得经验并掉落精良 / 史诗 / 传说装备。</p>
+                </div>
+                <div class="poster-cta">选择副本 →</div>
+              </button>
+
+              <button id="enterCpuBtn" type="button" class="poster-card poster-trial">
+                <div class="poster-bg-num" aria-hidden="true">03</div>
+                <div class="poster-badge">自由试炼 / 本地 PVP</div>
+                <div class="poster-body">
+                  <div class="poster-kicker">FREE TRIAL &amp; LOCAL</div>
+                  <h2 class="poster-title">自由对战</h2>
+                  <p class="poster-desc">Boss 试炼、普通人机、AI 斗蛐蛐、木桩练习或本地双人 PVP（禁用装备）。</p>
+                </div>
+                <div class="poster-cta">进入备战 →</div>
+              </button>
+
+              <button id="enterOnlineBtn" type="button" class="poster-card poster-pvp">
+                <div class="poster-bg-num" aria-hidden="true">04</div>
+                <div class="poster-badge">PVP 联机 · 禁装备</div>
+                <div class="poster-body">
+                  <div class="poster-kicker">ONLINE PVP ARENA</div>
+                  <h2 class="poster-title">在线对战</h2>
+                  <p class="poster-desc">公平 PVP 禁用装备，实时匹配或房间码切磋，获胜同样获得账号经验。</p>
+                </div>
+                <div class="poster-cta">进入大厅 →</div>
+              </button>
+            </div>
+
+            <footer class="hub-footer">
+              <span>副本装备可带入剧情与所有 PVE 模式；PVP 模式自动禁用装备。副本 / 剧情 / 在线胜场均可获得经验升级！</span>
+            </footer>
+          </div>
+        </section>
+
+        <!-- 2. 正式全屏双人立绘选人界面 (Character Select) -->
+        <section id="cpuScreen" class="overlay-screen char-select-screen hidden">
+          <div class="cs-shell">
+            <!-- 顶部精简控制栏：返回 + 模式 + 场地 -->
+            <header class="cs-topbar">
+              <div class="cs-top-left">
+                <button type="button" class="cs-back-btn" data-nav="home">← 返回大厅</button>
+                <div class="cs-title-group">
+                  <span class="cs-kicker">CHARACTER SELECT</span>
+                  <h2>选择出战角色</h2>
+                </div>
+              </div>
+
+              <div class="cs-controls">
+                <div class="submode-tabs" id="submodeTabs">
+                  <button type="button" class="submode-tab active" data-mode="boss">Boss 试炼</button>
+                  <button type="button" class="submode-tab" data-mode="ai">普通人机</button>
+                  <button type="button" class="submode-tab" data-mode="spectate">斗蛐蛐</button>
+                  <button type="button" class="submode-tab" data-mode="dummy">训练木桩</button>
+                  <button type="button" class="submode-tab" data-mode="pvp">双人 PVP</button>
+                </div>
+                <div class="stage-tabs" id="stageTabs">
+                  <span class="stage-label">场地</span>
+                  <button type="button" class="stage-tab active" data-stage="rooftop">夕阳天台</button>
+                  <button type="button" class="stage-tab" data-stage="courtyard">樱花中庭</button>
+                  <button type="button" class="stage-tab" data-stage="gym">夜色体育馆</button>
+                </div>
+              </div>
+            </header>
+
+            <!-- 中央超大双人立绘对峙舞台 -->
+            <div class="cs-stage">
+              <!-- 1P 左侧立绘展示 -->
+              <div id="csP1Stage" class="cs-fighter-side side-p1 active-pick">
+                <div class="cs-portrait-wrap">
+                  <div id="csP1Glow" class="cs-portrait-glow"></div>
+                  <img id="csP1Img" class="cs-portrait-img hidden" alt="1P立绘" />
+                  <div id="csP1Fallback" class="cs-portrait-fallback">
+                    <span id="csP1Glyph" class="cs-fallback-glyph">笙</span>
+                    <span class="cs-fallback-tip">立绘待接入</span>
+                  </div>
+                </div>
+                <div class="cs-fighter-info">
+                  <div class="cs-side-badge p1">1P · PLAYER</div>
+                  <div id="csP1Name" class="cs-fighter-name">南城 北笙</div>
+                  <div id="csP1Tag" class="cs-fighter-tag">角色定位</div>
+                  <div id="csP1Stats" class="cs-fighter-stats"></div>
+                  <div id="csP1Skills" class="cs-fighter-skills"></div>
+                </div>
+              </div>
+
+              <!-- 中央动态 VS 徽章 -->
+              <div class="cs-vs-center" aria-hidden="true">
+                <div class="cs-vs-line"></div>
+                <div class="cs-vs-badge">VS</div>
+                <div class="cs-vs-line"></div>
+              </div>
+
+              <!-- 2P 右侧立绘展示 -->
+              <div id="csP2Stage" class="cs-fighter-side side-p2">
+                <div class="cs-portrait-wrap">
+                  <div id="csP2Glow" class="cs-portrait-glow"></div>
+                  <img id="csP2Img" class="cs-portrait-img hidden" alt="2P立绘" />
+                  <div id="csP2Fallback" class="cs-portrait-fallback">
+                    <span id="csP2Glyph" class="cs-fallback-glyph">溪</span>
+                    <span class="cs-fallback-tip">立绘待接入</span>
+                  </div>
+                </div>
+                <div class="cs-fighter-info">
+                  <div class="cs-side-badge p2">2P · OPPONENT</div>
+                  <div id="csP2Name" class="cs-fighter-name">月城 恬溪</div>
+                  <div id="csP2Tag" class="cs-fighter-tag">角色定位</div>
+                  <div id="csP2Stats" class="cs-fighter-stats"></div>
+                  <div id="csP2Skills" class="cs-fighter-skills"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 底部横向角色卡槽 + 1P/2P 切换 + 开始决斗 -->
+            <footer class="cs-bottom-dock">
+              <div class="cs-pick-switcher">
+                <button id="pickSideP1Btn" type="button" class="cs-side-switch active p1">正在选择：1P</button>
+                <button id="pickSideP2Btn" type="button" class="cs-side-switch p2">切换选 2P</button>
+              </div>
+
+              <div id="csRosterBar" class="cs-roster-bar"></div>
+
+              <button id="startCpuMatchBtn" type="button" class="cs-start-btn">
+                <span class="cs-start-main">开始决斗</span>
+                <span class="cs-start-sub">FIGHT START</span>
+              </button>
+            </footer>
+          </div>
+        </section>
+
+        <!-- 3. 在线对战大厅 (Online Lobby · 单人立绘选人 + 联机匹配) -->
+        <section id="onlineScreen" class="overlay-screen solo-screen hidden">
+          <div class="solo-select-shell">
+            <header class="cs-topbar">
+              <div class="cs-top-left">
+                <button type="button" class="cs-back-btn" data-nav="home">← 返回大厅</button>
+                <div class="cs-title-group">
+                  <span class="cs-kicker">ONLINE PVP ARENA · 公平禁装</span>
+                  <h2>在线对战大厅</h2>
+                </div>
+              </div>
+              <div class="online-status-bar compact">
+                <span id="onlineStatusDot" class="status-dot"></span>
+                <span id="onlineStatusText">正在检测联机服务端...</span>
+              </div>
+            </header>
+
+            <div class="solo-main-grid">
+              <!-- 左侧：单人出战角色立绘与选人槽 -->
+              <div class="solo-char-pane">
+                <div class="solo-portrait-stage">
+                  <div id="onlinePortraitGlow" class="cs-portrait-glow"></div>
+                  <img id="onlinePortraitImg" class="solo-portrait-img hidden" alt="出战角色立绘" />
+                  <div id="onlinePortraitFallback" class="cs-portrait-fallback solo">
+                    <span id="onlinePortraitGlyph" class="cs-fallback-glyph">笙</span>
+                    <span class="cs-fallback-tip">立绘待接入</span>
+                  </div>
+                  <div class="solo-char-overlay">
+                    <div class="cs-side-badge p1">MY FIGHTER</div>
+                    <div id="onlineCharName" class="solo-char-name">南城 北笙</div>
+                    <div id="onlineCharTag" class="cs-fighter-tag">角色定位</div>
+                    <div id="onlineCharStats" class="cs-fighter-stats"></div>
+                  </div>
+                </div>
+                <div id="onlineRosterBar" class="solo-roster-bar"></div>
+              </div>
+
+              <!-- 右侧：匹配 / 建房 / 加房 -->
+              <div class="solo-content-pane">
+                <div class="online-grid vertical">
+                  <div class="online-box">
+                    <div class="online-box-head">
+                      <div>
+                        <div class="box-badge">MATCHMAKING</div>
+                        <h3>快速匹配</h3>
+                      </div>
+                      <button id="quickMatchBtn" type="button" class="action-cta blue">开始匹配</button>
+                    </div>
+                    <p>自动匹配当前在线的对手，使用左侧选中的角色进行公平 1v1 决斗。</p>
+                  </div>
+
+                  <div class="online-box">
+                    <div class="online-box-head">
+                      <div>
+                        <div class="box-badge">HOST ROOM</div>
+                        <h3>创建房间</h3>
+                      </div>
+                      <button id="createRoomBtn" type="button" class="action-cta orange">生成房间码</button>
+                    </div>
+                    <div class="room-code-row">
+                      <span id="createdRoomCode" class="room-code-display">------</span>
+                      <button id="copyRoomBtn" type="button" class="mini-btn" disabled>复制</button>
+                    </div>
+                  </div>
+
+                  <div class="online-box">
+                    <div class="online-box-head">
+                      <div>
+                        <div class="box-badge">JOIN ROOM</div>
+                        <h3>加入房间</h3>
+                      </div>
+                      <button id="joinRoomBtn" type="button" class="action-cta pink">加入房间</button>
+                    </div>
+                    <input
+                      id="joinRoomInput"
+                      type="text"
+                      maxlength="6"
+                      placeholder="输入好友分享的 6 位房间码"
+                      class="room-input"
+                    />
+                  </div>
+                </div>
+                <div id="onlineFeedback" class="online-feedback hidden"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3.3 副本挑战界面 (Dungeon Select · 单人立绘选人 + 副本列表) -->
+        <section id="dungeonScreen" class="overlay-screen solo-screen hidden">
+          <div class="solo-select-shell">
+            <header class="cs-topbar">
+              <div class="cs-top-left">
+                <button type="button" class="cs-back-btn" data-nav="home">← 返回大厅</button>
+                <div class="cs-title-group">
+                  <span class="cs-kicker">DUNGEON RAID · PVE 刷装与经验</span>
+                  <h2>副本挑战</h2>
+                </div>
+              </div>
+              <div class="header-actions-row">
+                <button id="dungeonEquipBtn" type="button" class="pill-btn accent">更换装备</button>
+              </div>
+            </header>
+
+            <div class="solo-main-grid">
+              <!-- 左侧：单人出战角色立绘与选人槽 -->
+              <div class="solo-char-pane">
+                <div class="solo-portrait-stage">
+                  <div id="dungeonPortraitGlow" class="cs-portrait-glow"></div>
+                  <img id="dungeonPortraitImg" class="solo-portrait-img hidden" alt="副本出战立绘" />
+                  <div id="dungeonPortraitFallback" class="cs-portrait-fallback solo">
+                    <span id="dungeonPortraitGlyph" class="cs-fallback-glyph">笙</span>
+                    <span class="cs-fallback-tip">立绘待接入</span>
+                  </div>
+                  <div class="solo-char-overlay">
+                    <div class="cs-side-badge p1">PVE 出战角色</div>
+                    <div id="dungeonCharName" class="solo-char-name">南城 北笙</div>
+                    <div id="dungeonCharTag" class="cs-fighter-tag">角色定位</div>
+                    <div id="dungeonCharStats" class="cs-fighter-stats"></div>
+                  </div>
+                </div>
+                <div id="dungeonCharTabs" class="solo-roster-bar"></div>
+              </div>
+
+              <!-- 右侧：4 档副本卡片 -->
+              <div class="solo-content-pane">
+                <div id="dungeonGrid" class="dungeon-grid"></div>
+                <div class="solo-footer-hint">副本内自带回血/能量药剂各 2 次；掉落装备自动入库，并可带入剧情模式使用</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3.4 装备库界面 (Equipment) -->
+        <section id="equipmentScreen" class="overlay-screen hidden">
+          <div class="panel-card wide">
+            <div class="panel-header">
+              <div>
+                <span class="panel-kicker">EQUIPMENT &amp; LEVEL</span>
+                <h2>装备库与 PVE 属性面板</h2>
+              </div>
+              <button type="button" class="back-btn" data-nav="home">← 返回大厅</button>
+            </div>
+
+            <div class="equip-rule-banner">
+              当前装备与等级加成在 <strong>副本 / 剧情 / PVE 试炼</strong> 生效；<strong>本地与在线 PVP 模式自动禁用装备</strong>。
+            </div>
+
+            <div id="equipStatsSummary" class="equip-stats-summary"></div>
+
+            <div class="equip-section-title">已穿戴装备槽位（武器 / 护甲 / 饰品）</div>
+            <div id="equipSlotsGrid" class="equip-slots-grid"></div>
+
+            <div class="equip-section-title">装备背包（点击穿戴或卸下）</div>
+            <div id="equipBagGrid" class="equip-bag-grid"></div>
+          </div>
+        </section>
+
+        <!-- 3.5 剧情模式：章节选择界面 (Story Select) -->
+        <section id="storySelectScreen" class="overlay-screen hidden">
+          <div class="panel-card wide">
+            <div class="panel-header">
+              <div>
+                <span class="panel-kicker">STORY MODE</span>
+                <h2>剧情模式 · 章节选择</h2>
+              </div>
+              <div class="header-actions-row">
+                <button id="storyEquipBtn" type="button" class="pill-btn accent">更换装备</button>
+                <button type="button" class="back-btn" data-nav="home">← 返回主界面</button>
+              </div>
+            </div>
+            <div id="storyChapterList" class="story-chapter-grid"></div>
+            <div class="panel-footer">
+              <div class="footer-hint">剧情对战中可使用回血药剂（键位 1）与能量药剂（键位 2），每场各 2 次</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3.6 剧情模式：AVG 对话与章节通关界面 (Story Dialogue) -->
+        <section id="storyDialogueScreen" class="overlay-screen story-dialogue-screen hidden">
+          <div id="storyDialogueStage" class="story-dialogue-stage" data-bg="rooftop">
+            <div class="story-topbar">
+              <span id="storyChapterBadge" class="story-chapter-badge">PROLOGUE</span>
+              <div class="story-top-actions">
+                <button id="storySkipBtn" type="button" class="pill-btn">跳过对话 ⏭</button>
+                <button id="storyBackChaptersBtn" type="button" class="pill-btn accent">返回选章</button>
+              </div>
+            </div>
+
+            <div class="story-portraits">
+              <div id="storyLeftPortrait" class="story-portrait left empty"></div>
+              <div id="storyRightPortrait" class="story-portrait right empty"></div>
+            </div>
+
+            <div id="storyChoices" class="story-choices hidden"></div>
+
+            <div id="storyDialogueBox" class="story-dialogue-box" role="button" tabindex="0">
+              <div id="storySpeakerName" class="story-speaker-name">旁白</div>
+              <div id="storyDialogueText" class="story-dialogue-text"></div>
+              <div id="storyNextHint" class="story-next-hint">点击或按 Space 继续 ▼</div>
+            </div>
+
+            <div id="storyEndingCard" class="story-ending-card hidden">
+              <div class="panel-kicker">CHAPTER CLEAR</div>
+              <h2 id="storyEndingTitle">章节通关</h2>
+              <p id="storyEndingSummary"></p>
+              <div class="story-ending-actions">
+                <button id="storyEndingNextBtn" type="button" class="action-cta blue hidden">进入下一话</button>
+                <button id="storyEndingChaptersBtn" type="button" class="action-cta orange">返回章节选择</button>
+                <button id="storyEndingHomeBtn" type="button" class="ghost-btn">返回主界面</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. 操作与机制说明弹窗 -->
+        <section id="guideModal" class="overlay-screen modal-backdrop hidden">
+          <div class="panel-card compact">
+            <div class="panel-header">
+              <div>
+                <span class="panel-kicker">HOW TO PLAY</span>
+                <h2>操作与核心机制</h2>
+              </div>
+              <button id="closeGuideBtn" type="button" class="back-btn">关闭 ✕</button>
+            </div>
+
+            <div class="guide-grid">
+              <div class="guide-block">
+                <h4>1P 键盘操作</h4>
+                <ul>
+                  <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>：2.5D 自由走位</li>
+                  <li><kbd>Space</kbd>：主动跳跃（可跃过红圈与弹幕，空中可空闪/空A/放技能）</li>
+                  <li><kbd>J</kbd>：5 段普攻 / 空中普攻（2A~5A 与空A 命中回能）</li>
+                  <li><kbd>K</kbd> / <kbd>L</kbd> / <kbd>U</kbd>：1技 / 2技 / 3技</li>
+                  <li><kbd>H</kbd>（2P <kbd>6</kbd>）：独立领域技（部分角色专属）</li>
+                  <li><kbd>I</kbd>：正面格挡（开启瞬间为完美格挡）</li>
+                  <li><kbd>O</kbd> 或 <kbd>Shift</kbd>：免费闪避（随时取消出招、带无敌帧；受击/浮空时触发「替身脱身」）</li>
+                </ul>
+              </div>
+              <div class="guide-block">
+                <h4>核心战斗规则</h4>
+                <ul>
+                  <li><strong>极限闪避 &amp; 替身反打</strong>：无敌帧擦过攻击触发「极限闪避! →3A」；被连招时按闪避交「替身」绕后反打。</li>
+                  <li><strong>三档难度</strong>：初心者 / 入局者 / 逆转者，同时影响敌人 AI 策略与属性数值。</li>
+                  <li><strong>通用等级成长</strong>：所有角色共享同一套等级属性加成比例，剧情与 PVE 通用。</li>
+                  <li><strong>完美格挡</strong>：免伤但高耗盾，接普攻直接从角色专属段数起手。</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. 战斗中暂停菜单弹窗 -->
+        <section id="pauseModal" class="overlay-screen modal-backdrop hidden">
+          <div class="panel-card narrow">
+            <div class="panel-header">
+              <div>
+                <span class="panel-kicker">PAUSED</span>
+                <h2>对局暂停</h2>
+              </div>
+            </div>
+            <div class="pause-actions">
+              <button id="resumeBtn" type="button" class="action-cta blue">继续战斗</button>
+              <button id="pauseRestartBtn" type="button" class="action-cta orange">重新开始</button>
+              <button id="pauseSwitchCharBtn" type="button" class="ghost-btn full">更换角色 / 模式</button>
+              <button id="pauseHomeBtn" type="button" class="ghost-btn full">返回主界面</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. KO 结算：经验/掉落奖励卡片 + 底部悬浮操作条 -->
+        <div id="battleRewardPanel" class="battle-reward-panel hidden">
+          <div id="rewardExpText" class="reward-exp-text">获得经验 +100 EXP</div>
+          <div id="rewardDropsList" class="reward-drops-list hidden"></div>
+        </div>
+
+        <div id="resultBar" class="result-bar hidden">
+          <button id="storyContinueBtn" type="button" class="action-cta blue hidden">继续剧情 →</button>
+          <button id="rematchBtn" type="button" class="action-cta orange">再来一局 (R)</button>
+          <button id="resultSetupBtn" type="button" class="ghost-btn light">更换角色</button>
+          <button id="resultHomeBtn" type="button" class="ghost-btn light">返回主界面</button>
+        </div>
+
+        <!-- 手机端 / 触控模式：左摇杆 + 右扇形键区 -->
+        <div id="touchLayer" class="touch-layer" aria-hidden="true">
+          <div id="joystickZone" class="joystick-zone">
+            <div class="joystick-base">
+              <div class="joystick-ring"></div>
+              <div id="joystickKnob" class="joystick-knob"></div>
+            </div>
+            <span class="joystick-hint">走位</span>
+          </div>
+
+          <div class="action-pad">
+            <button type="button" class="pad-btn btn-domain hidden" data-action="domain">
+              <span class="pad-key">H</span>
+              <span class="pad-name">领域</span>
+              <span class="pad-sub">8能</span>
+            </button>
+            <button type="button" class="pad-btn btn-skill3" data-action="skill3">
+              <span class="pad-key">U</span>
+              <span class="pad-name">3技</span>
+              <span class="pad-sub">10能</span>
+            </button>
+            <button type="button" class="pad-btn btn-skill2" data-action="skill2">
+              <span class="pad-key">L</span>
+              <span class="pad-name">2技</span>
+              <span class="pad-sub">5能</span>
+            </button>
+            <button type="button" class="pad-btn btn-skill1" data-action="skill1">
+              <span class="pad-key">K</span>
+              <span class="pad-name">1技</span>
+              <span class="pad-sub">2能</span>
+            </button>
+            <button type="button" class="pad-btn btn-jump" data-action="jump">
+              <span class="pad-key">Spc</span>
+              <span class="pad-name">跳跃</span>
+              <span class="pad-sub">空战</span>
+            </button>
+            <button type="button" class="pad-btn btn-guard" data-action="guard">
+              <span class="pad-key">I</span>
+              <span class="pad-name">格挡</span>
+              <span class="pad-sub">100</span>
+            </button>
+            <button type="button" class="pad-btn btn-dash" data-action="dash">
+              <span class="pad-key">Shf</span>
+              <span class="pad-name">闪避</span>
+              <span class="pad-sub">免费</span>
+            </button>
+            <button type="button" class="pad-btn btn-attack" data-action="attack">
+              <span class="pad-key">J</span>
+              <span class="pad-name">普攻</span>
+              <span class="pad-sub">5A</span>
+            </button>
+          </div>
+        </div>
+      </main>
+    </div>
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>

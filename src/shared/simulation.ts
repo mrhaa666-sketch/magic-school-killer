@@ -1,0 +1,2660 @@
+import {
+  aggregateBuffStats,
+  applyBuff,
+  BUFF_REGISTRY,
+  consumeBuffStacks,
+  getBuffStacks,
+  tickFighterBuffs,
+} from './buffs';
+import {
+  boxesOverlap3D,
+  getActiveHitbox,
+  getFighterHurtbox,
+  getProjectileHitbox,
+} from './collision';
+import {
+  AIR_ATTACK_FLOAT_GRAVITY,
+  AIR_FRICTION,
+  AIR_MOVE_SPEED_X,
+  AIR_MOVE_SPEED_Y,
+  ARENA_MAX_X,
+  ARENA_MAX_Y,
+  ARENA_MIN_X,
+  ARENA_MIN_Y,
+  ATTACK_MAGNET_RANGE_X,
+  ATTACK_MAGNET_RANGE_Y,
+  ATTACK_MAGNET_STEP_X,
+  ATTACK_MAGNET_STEP_Y,
+  COMBO_DISPLAY_FRAMES,
+  DASH_COOLDOWN_FRAMES,
+  DASH_DURATION_FRAMES,
+  DASH_INVINCIBLE_FRAMES_PVE,
+  DASH_INVINCIBLE_FRAMES_PVP,
+  DASH_SPEED_X,
+  DASH_SPEED_Y,
+  GRAVITY,
+  GROUND_FRICTION,
+  GUARD_BREAK_COOLDOWN_FRAMES,
+  GUARD_BREAK_STUN_FRAMES,
+  GUARD_DAMAGE_REDUCTION,
+  GUARD_GAUGE_DAMAGE_RATIO,
+  GUARD_MAX_HOLD_FRAMES,
+  GUARD_REGEN_PER_FRAME,
+  HITSTUN_MAX_PVE,
+  HITSTUN_SCALE_PVE,
+  HITSTUN_SCALE_PVP,
+  INITIAL_ENERGY,
+  INPUT_BUFFER_FRAMES,
+  JUMP_VELOCITY_Z,
+  KNOCKDOWN_FRAMES,
+  MAX_ENERGY,
+  MAX_GUARD_GAUGE,
+  MOVE_SPEED_X,
+  MOVE_SPEED_Y,
+  PERFECT_DODGE_COUNTER_WINDOW,
+  PERFECT_DODGE_ENERGY_GAIN,
+  PERFECT_GUARD_COUNTER_WINDOW,
+  PERFECT_GUARD_FRAMES,
+  PERFECT_GUARD_GAUGE_COST,
+  PROTECTED_GRAVITY,
+  PROTECTION_DECAY_PER_FRAME,
+  PROTECTION_THRESHOLD,
+  PUSHBOX_MIN_SEP,
+  PUSHBOX_SOFT_FACTOR,
+  ROUND_TIME_FRAMES,
+  SUBSTITUTION_BEHIND_OFFSET_X,
+  SUBSTITUTION_COOLDOWN_PVE,
+  SUBSTITUTION_COOLDOWN_PVP,
+  SUBSTITUTION_INVINCIBLE_PVE,
+  SUBSTITUTION_INVINCIBLE_PVP,
+  WAKEUP_FRAMES,
+  WAKEUP_INVINCIBLE_FRAMES,
+} from './constants';
+import { stepBossDanmaku } from './pve/bossPatterns';
+import { getDifficultyProfile } from './pve/difficulty';
+import type { ComputedPveBonuses } from './pve/equipment';
+import { BASIC_COMBO_ORDER, CHARACTER_PRESETS, getFighterMove } from './skills';
+import type {
+  BasicAttackId,
+  BufferedAction,
+  CharacterConfig,
+  DifficultyTier,
+  EffectKind,
+  Facing,
+  Fighter,
+  GameState,
+  InputFrame,
+  MatchRule,
+  PlayerId,
+  SkillId,
+  SkillMove,
+} from './types';
+
+export function createEmptyInput(): InputFrame {
+  return {
+    moveX: 0,
+    moveY: 0,
+    attack: false,
+    skill1: false,
+    skill2: false,
+    skill3: false,
+    domain: false,
+    guard: false,
+    dash: false,
+    jump: false,
+  };
+}
+
+function createFighter(
+  id: PlayerId,
+  config: CharacterConfig,
+  x: number,
+  y: number,
+  facing: Facing,
+): Fighter {
+  const baseGuard = config.baseGuardGauge ?? MAX_GUARD_GAUGE;
+  return {
+    id,
+    config,
+    x,
+    y,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    facing,
+    hp: config.maxHp,
+    maxHp: config.maxHp,
+    energy: INITIAL_ENERGY,
+    maxEnergy: MAX_ENERGY,
+    bonusEnergy: 0,
+    maxBonusEnergy: config.maxBonusEnergy ?? 0,
+    stance: 'reverse',
+    parryActiveFrames: 0,
+    ammoCount: 0,
+    maxAmmoCount: 0,
+    gunShotCooldownFrames: 0,
+    lastSkill3WasShot: false,
+    buffs: [],
+    activeSkillDamageMult: 1,
+    activeSkillUnblockable: false,
+    guardGauge: baseGuard,
+    maxGuardGauge: baseGuard,
+    guardCooldownFrames: 0,
+    guardHoldFrames: 0,
+    perfectGuardWindowFrames: 0,
+    formFrames: 0,
+    maxFormFrames: 0,
+    domainFrames: 0,
+    maxDomainFrames: 0,
+    domainTickTimer: 0,
+    weakenedFrames: 0,
+    maxWeakenedFrames: 0,
+    secondHitDone: false,
+    grabbedTargetId: null,
+    grabSlamCount: 0,
+    basicAttackCooldownFrames: 0,
+    lastGuardMode: 'none',
+    dashFrames: 0,
+    dashVx: 0,
+    dashVy: 0,
+    dashCooldownFrames: 0,
+    airDashUsed: false,
+    airAttackUsed: false,
+    substitutionCooldownFrames: 0,
+    maxSubstitutionCooldownFrames: SUBSTITUTION_COOLDOWN_PVE,
+    state: 'idle',
+    stateFrame: 0,
+    stunFrames: 0,
+    currentSkill: null,
+    skillHitDone: false,
+    skillLastHitFrame: -999,
+    projectileSpawned: false,
+    comboCount: 0,
+    comboTimer: 0,
+    protection: 0,
+    yellowProtected: false,
+    invincibleFrames: 0,
+    superArmorFrames: 0,
+    cooldowns: {
+      skill1: 0,
+      skill2: 0,
+      skill3: 0,
+    },
+    bufferedAction: null,
+    bufferTimer: 0,
+    nextBasicComboIndex: 0,
+    basicComboResetTimer: 0,
+    isBoss: false,
+    bossPhase: 1,
+    toughness: 0,
+    maxToughness: 0,
+    staggerFrames: 0,
+    danmakuCooldown: 0,
+    danmakuPatternIndex: 0,
+    pveAtkMult: 1,
+    pveToughnessDmgMult: 1,
+    pveEnergyGainMult: 1,
+    pveCooldownMult: 1,
+    pveMoveSpeedMult: 1,
+    pveEnhancedAction: false,
+    counter3AWindowFrames: 0,
+  };
+}
+
+export interface MatchInitOptions {
+  matchRule?: MatchRule;
+  /** PVE / 剧情 / Boss 挑战难度：初心者 / 入局者 / 逆转者 */
+  difficulty?: DifficultyTier;
+  bossMode?: boolean;
+  bossHpMultiplier?: number;
+  /** 1P 的 PVE 装备与等级加成（仅在 matchRule === 'pve' 时生效，PVP 自动禁用） */
+  p1PveBonuses?: ComputedPveBonuses;
+  /** 副本与剧情模式专属强化：机动性+抗打断加强，支持闪避反击与格挡反击直入 3A */
+  pveEnhancedAction?: boolean;
+}
+
+export function createInitialGameState(
+  p1Config: CharacterConfig = CHARACTER_PRESETS.beisheng,
+  p2Config: CharacterConfig = CHARACTER_PRESETS.tianxi,
+  options?: MatchInitOptions,
+): GameState {
+  const matchRule: MatchRule = options?.matchRule ?? 'pvp';
+  const difficulty: DifficultyTier = options?.difficulty ?? 'insider';
+  const diffProfile = getDifficultyProfile(difficulty);
+  const f0 = createFighter(0, p1Config, 360, 515, 1);
+  const f1 = createFighter(1, p2Config, 920, 515, -1);
+  const subMaxCd =
+    matchRule === 'pve' ? SUBSTITUTION_COOLDOWN_PVE : SUBSTITUTION_COOLDOWN_PVP;
+  f0.maxSubstitutionCooldownFrames = subMaxCd;
+  f1.maxSubstitutionCooldownFrames = subMaxCd;
+
+  // 仅在 PVE 模式注入统一比例的等级成长 + 装备加成；PVP 模式严格禁用
+  if (matchRule === 'pve' && options?.p1PveBonuses) {
+    const b = options.p1PveBonuses;
+    f0.maxHp = Math.round(f0.maxHp * b.maxHpMult) + b.maxHpFlat;
+    f0.hp = f0.maxHp;
+    f0.maxGuardGauge = Math.round(f0.maxGuardGauge * b.guardMult) + b.guardFlat;
+    f0.guardGauge = f0.maxGuardGauge;
+    f0.pveAtkMult = b.atkMult;
+    f0.pveToughnessDmgMult = b.toughnessDmgMult;
+    f0.pveEnergyGainMult = b.energyGainMult;
+    f0.pveCooldownMult = b.cooldownMult;
+    f0.pveMoveSpeedMult = b.moveSpeedMult;
+  }
+
+  // 副本与剧情模式：角色机动性 +15%，开启抗打断与格挡/闪避反击直入 3A
+  if (matchRule === 'pve' && options?.pveEnhancedAction) {
+    f0.pveEnhancedAction = true;
+    f0.pveMoveSpeedMult *= 1.15;
+  }
+
+  // PVE 难度数值缩放：实际影响敌人血量、攻击力与 Boss 韧性
+  if (matchRule === 'pve') {
+    f1.pveAtkMult = diffProfile.enemyAtkMult;
+    if (options?.bossMode) {
+      const mult = (options.bossHpMultiplier ?? 2.4) * diffProfile.enemyHpMult;
+      const scaledHp = Math.max(650, Math.round(f1.maxHp * mult));
+      f1.isBoss = true;
+      f1.maxHp = scaledHp;
+      f1.hp = scaledHp;
+      const scaledToughness = Math.max(180, Math.round(320 * diffProfile.enemyToughnessMult));
+      f1.maxToughness = scaledToughness;
+      f1.toughness = scaledToughness;
+      f1.danmakuCooldown = Math.round(95 * diffProfile.enemyDanmakuCooldownMult);
+    } else {
+      const scaledHp = Math.max(500, Math.round(f1.maxHp * diffProfile.enemyHpMult));
+      f1.maxHp = scaledHp;
+      f1.hp = scaledHp;
+    }
+  }
+
+  return {
+    frame: 0,
+    matchRule,
+    difficulty,
+    elapsedFrames: 0,
+    roundTimerFrames: ROUND_TIME_FRAMES,
+    hitstopFrames: 0,
+    screenShake: 0,
+    fighters: [f0, f1],
+    projectiles: [],
+    summons: [],
+    warningZones: [],
+    effects: [],
+    nextEntityId: 1,
+    winner: null,
+    prevInputs: [createEmptyInput(), createEmptyInput()],
+  };
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
+}
+
+function roundEnergy(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
+function getTotalEnergy(f: Fighter): number {
+  return roundEnergy(f.energy + f.bonusEnergy);
+}
+
+/** 先扣普通能量，不够时自动用额外能量补足差额 */
+function spendEnergy(f: Fighter, cost: number): void {
+  if (cost <= 0) return;
+  if (f.energy >= cost) {
+    f.energy = roundEnergy(f.energy - cost);
+    return;
+  }
+  const remain = roundEnergy(cost - f.energy);
+  f.energy = 0;
+  f.bonusEnergy = roundEnergy(Math.max(0, f.bonusEnergy - remain));
+}
+
+function grantBonusEnergy(f: Fighter, amount: number): number {
+  if (f.maxBonusEnergy <= 0 || amount <= 0) return 0;
+  const prev = f.bonusEnergy;
+  f.bonusEnergy = roundEnergy(Math.min(f.maxBonusEnergy, f.bonusEnergy + amount));
+  return roundEnergy(f.bonusEnergy - prev);
+}
+
+function pushEffect(
+  state: GameState,
+  kind: EffectKind,
+  x: number,
+  y: number,
+  z: number,
+  life: number,
+  color: string,
+  text?: string,
+  facing?: Facing,
+): void {
+  state.effects.push({
+    id: state.nextEntityId++,
+    kind,
+    x,
+    y,
+    z,
+    life,
+    maxLife: life,
+    color,
+    text,
+    facing,
+  });
+}
+
+function enterState(f: Fighter, next: Fighter['state']): void {
+  f.state = next;
+  f.stateFrame = 0;
+  if (next !== 'attack') {
+    f.currentSkill = null;
+    f.skillHitDone = false;
+    f.secondHitDone = false;
+    f.grabbedTargetId = null;
+    f.grabSlamCount = 0;
+    f.skillLastHitFrame = -999;
+    f.projectileSpawned = false;
+    f.parryActiveFrames = 0;
+    f.lastSkill3WasShot = false;
+  }
+  if (next !== 'guard') {
+    f.guardHoldFrames = 0;
+    f.lastGuardMode = 'none';
+  }
+  // 仅被动受击/破防/击飞/倒地/KO 才打断普攻连段记忆；自发移动/瞬步/格挡后在窗口内可继续衔接下一段！
+  if (
+    next === 'guardBreak' ||
+    next === 'hitstun' ||
+    next === 'launched' ||
+    next === 'knockdown' ||
+    next === 'ko'
+  ) {
+    f.nextBasicComboIndex = 0;
+    f.basicComboResetTimer = 0;
+  }
+}
+
+function canUseSkillInCurrentState(f: Fighter, skillId: SkillId): boolean {
+  if (f.state === 'idle' || f.state === 'move' || f.state === 'guard' || f.state === 'jump') {
+    return true;
+  }
+  if (skillId === 'skill1' || skillId === 'skill2' || skillId === 'skill3') {
+    const allowedFromChar = f.config.skillUsableInStates[skillId];
+    const allowedFromSkill = getFighterMove(f, skillId).usableInStates;
+    const allowed = allowedFromChar ?? allowedFromSkill;
+    if (allowed && allowed.includes(f.state)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function getMaxBasicComboLength(f: Fighter): number {
+  if (f.weakenedFrames > 0 && f.config.domainSkill) {
+    return f.config.domainSkill.maxBasicComboWhenWeakened;
+  }
+  return BASIC_COMBO_ORDER.length;
+}
+
+function tryStartDomain(state: GameState, f: Fighter): boolean {
+  const spec = f.config.domainSkill;
+  if (!spec) return false;
+  if (f.domainFrames > 0 || f.weakenedFrames > 0) return false;
+  if (getTotalEnergy(f) < spec.energyCost) return false;
+
+  const canCastState =
+    f.state === 'idle' ||
+    f.state === 'move' ||
+    f.state === 'guard' ||
+    (f.state === 'attack' &&
+      f.currentSkill !== null &&
+      f.currentSkill.startsWith('atk') &&
+      f.stateFrame >= getFighterMove(f, f.currentSkill).cancelStart);
+  if (!canCastState) return false;
+
+  spendEnergy(f, spec.energyCost);
+  f.domainFrames = spec.durationFrames;
+  f.maxDomainFrames = spec.durationFrames;
+  f.domainTickTimer = 15; // 开场 0.25s 落下第一波预警，15s 内整整 15 次落爪
+  f.dashFrames = 0;
+  f.vx = 0;
+  f.vy = 0;
+  f.invincibleFrames = Math.max(f.invincibleFrames, 18);
+  enterState(f, 'idle');
+
+  state.hitstopFrames = Math.max(state.hitstopFrames, 12);
+  state.screenShake = Math.max(state.screenShake, 10);
+  pushEffect(state, 'domainBurst', f.x, f.y, f.z + 60, 34, '#f4b6c2', spec.name);
+  pushEffect(state, 'skill3Flash', f.x, f.y, f.z + 60, 32, '#f4b6c2', spec.name);
+  pushEffect(state, 'floatingText', f.x, f.y, f.z + 150, 44, '#fbcfe8', `${spec.name}! 15s`);
+  return true;
+}
+
+/**
+ * 2.5D 出招防打空辅助：
+ * - 若玩家未强行指定反方向且对手在附近，自动微转向面向对手
+ * - 上下 Y 轴有小幅错位时，柔和向对手所在纵深吸附贴近
+ * - 近战起手略微差半步时，轻轻往前垫一小步增强黏手感
+ */
+function applyAttackAutoAssist(
+  state: GameState,
+  f: Fighter,
+  move: SkillMove,
+  explicitMoveX: -1 | 0 | 1,
+): void {
+  if (move.stanceToggle || move.parrySpec || move.gunReloadSpec) return;
+  const opp = state.fighters[f.id === 0 ? 1 : 0];
+  if (opp.state === 'ko') return;
+
+  const dx = opp.x - f.x;
+  const dy = opp.y - f.y;
+  const absDx = Math.abs(dx);
+  const absDy = Math.abs(dy);
+
+  if (absDx > ATTACK_MAGNET_RANGE_X || absDy > ATTACK_MAGNET_RANGE_Y) {
+    return;
+  }
+
+  // 1. 玩家没按左右方向时，自动朝近身对手转向
+  if (explicitMoveX === 0 && absDx > 6) {
+    f.facing = dx >= 0 ? 1 : -1;
+  }
+
+  // 2. Y 轴柔和吸附，减少 2.5D 错轴挥空
+  if (absDy > 4) {
+    const stepY = Math.min(absDy, ATTACK_MAGNET_STEP_Y);
+    f.y = clamp(f.y + Math.sign(dy) * stepY, ARENA_MIN_Y, ARENA_MAX_Y);
+  }
+
+  // 3. 近战小幅垫步追击
+  const isMeleeMove =
+    !move.projectile && !move.targetFootTrack && !move.holdChannel && move.hitboxW > 0;
+  if (isMeleeMove && dx * f.facing > 0 && absDx > 68 && absDx <= 165) {
+    const stepX = Math.min(absDx - 64, ATTACK_MAGNET_STEP_X);
+    f.x = clamp(f.x + f.facing * stepX, ARENA_MIN_X, ARENA_MAX_X);
+  }
+}
+
+function startSkill(
+  state: GameState,
+  f: Fighter,
+  skillId: SkillId,
+  explicitMoveX: -1 | 0 | 1 = 0,
+): boolean {
+  // 领域结束后的 15s 虚弱期：禁用全部技能，且普攻止步于 3A
+  if (f.weakenedFrames > 0) {
+    if (skillId === 'skill1' || skillId === 'skill2' || skillId === 'skill3') {
+      return false;
+    }
+    const maxBasic = getMaxBasicComboLength(f);
+    const basicIdxCheck = BASIC_COMBO_ORDER.indexOf(skillId as BasicAttackId);
+    if (basicIdxCheck >= maxBasic) {
+      return false;
+    }
+  }
+
+  const isGunShot = skillId === 'skill3' && Boolean(f.config.gunShotMove) && f.ammoCount > 0;
+  const move = isGunShot ? f.config.gunShotMove! : getFighterMove(f, skillId);
+  const isBasicCheck = skillId.startsWith('atk');
+  if (isBasicCheck && f.basicAttackCooldownFrames > 0) return false;
+  if (skillId === 'skill1' && f.cooldowns.skill1 > 0) return false;
+  if (skillId === 'skill2' && f.cooldowns.skill2 > 0) return false;
+  if (skillId === 'skill3') {
+    if (isGunShot) {
+      if (f.gunShotCooldownFrames > 0) return false;
+    } else if (f.cooldowns.skill3 > 0) {
+      return false;
+    }
+  }
+  if (move.energyCost > 0 && getTotalEnergy(f) < move.energyCost) return false;
+
+  const cdScale = (state.matchRule === 'pve' && f.id === 0 ? 0.75 : 1) * f.pveCooldownMult;
+  if (isBasicCheck && move.cooldownFrames > 0) {
+    f.basicAttackCooldownFrames = move.cooldownFrames;
+  }
+  if (skillId === 'skill1') f.cooldowns.skill1 = Math.round(move.cooldownFrames * cdScale);
+  if (skillId === 'skill2') f.cooldowns.skill2 = Math.round(move.cooldownFrames * cdScale);
+  if (skillId === 'skill3') {
+    if (isGunShot) {
+      const reloadMove = f.config.customMoves?.skill3;
+      const reloadSpec = reloadMove?.gunReloadSpec;
+      f.ammoCount = Math.max(0, f.ammoCount - 1);
+      f.gunShotCooldownFrames = reloadSpec?.shotCooldownFrames ?? 16;
+      if (f.ammoCount === 0 && reloadSpec) {
+        f.cooldowns.skill3 = Math.round(reloadSpec.cooldownAfterEmptyFrames * cdScale);
+      }
+    } else if (!move.gunReloadSpec) {
+      f.cooldowns.skill3 = Math.round(move.cooldownFrames * cdScale);
+    }
+  }
+  if (move.energyCost > 0) {
+    spendEnergy(f, move.energyCost);
+  }
+
+  // 3 技能弹匣上膛（如琴吹未夜 M45A1：扣完 8 能后吃光全部剩余额外能量，每点 +1 发子弹）
+  let reloadedAmmo = 0;
+  if (skillId === 'skill3' && !isGunShot && move.gunReloadSpec) {
+    const extraBullets = Math.floor(f.bonusEnergy);
+    f.bonusEnergy = 0;
+    reloadedAmmo = move.gunReloadSpec.baseAmmo + extraBullets;
+    f.ammoCount = reloadedAmmo;
+    f.maxAmmoCount = reloadedAmmo;
+  }
+
+  // 1 技能正反手切换（如琴吹未夜）：立即切姿态并保留下一段普攻进度
+  if (move.stanceToggle) {
+    f.stance = f.stance === 'reverse' ? 'forward' : 'reverse';
+    pushEffect(
+      state,
+      'floatingText',
+      f.x,
+      f.y,
+      f.z + 126,
+      24,
+      '#9BB89F',
+      f.stance === 'forward' ? '切·正手' : '切·反手',
+    );
+    pushEffect(state, 'bladeSlash', f.x + f.facing * 24, f.y, f.z + 58, 10, '#9BB89F', undefined, f.facing);
+  }
+
+  // 若是在僵直或击飞状态强行释放的技能，清除异常状态并给提示
+  if (f.state === 'hitstun' || f.state === 'launched' || f.state === 'knockdown') {
+    f.stunFrames = 0;
+    f.vz = 0;
+    f.yellowProtected = false;
+    pushEffect(
+      state,
+      'floatingText',
+      f.x,
+      f.y,
+      f.z + 125,
+      30,
+      '#38bdf8',
+      '反制爆发!',
+    );
+  }
+
+  f.state = 'attack';
+  f.stateFrame = 0;
+  f.currentSkill = skillId;
+  f.lastSkill3WasShot = isGunShot;
+  f.parryActiveFrames = move.parrySpec ? move.parrySpec.activeFrames : 0;
+  f.skillHitDone = false;
+  f.secondHitDone = false;
+  f.grabbedTargetId = null;
+  f.grabSlamCount = 0;
+  f.skillLastHitFrame = -999;
+  f.projectileSpawned = false;
+  f.activeSkillDamageMult = 1;
+  f.activeSkillUnblockable = false;
+  f.guardHoldFrames = 0;
+  f.dashFrames = 0;
+  f.vx = 0;
+  f.vy = 0;
+  applyAttackAutoAssist(state, f, move, explicitMoveX);
+
+  // 更新本轮普攻连段推进索引：保证同一轮普攻严格按 1A->2A->3A->4A->5A 推进，虚弱期在 3A 截止
+  // 注意：1 技能切姿态与 M45A1 点射均保留当前普攻段数记忆，支持无缝跨态连段与刀枪混连！
+  const maxBasicLen = getMaxBasicComboLength(f);
+  const basicIdx = BASIC_COMBO_ORDER.indexOf(skillId as BasicAttackId);
+  if (basicIdx >= 0) {
+    if (basicIdx < maxBasicLen - 1) {
+      f.nextBasicComboIndex = basicIdx + 1;
+      f.basicComboResetTimer = 60; // 整体放宽至 1.0 秒（含自发移动/格挡后衔接下一段）
+    } else {
+      f.nextBasicComboIndex = 0;
+      f.basicComboResetTimer = 0;
+    }
+  } else if (move.stanceToggle || isGunShot) {
+    if (f.nextBasicComboIndex > 0) {
+      f.basicComboResetTimer = 60;
+    }
+  } else {
+    f.nextBasicComboIndex = 0;
+    f.basicComboResetTimer = 0;
+  }
+
+  // 技能释放时 Buff 与自身层数强化/消耗处理
+  const buffCfg = f.config.skillBuffs[skillId];
+  if (buffCfg?.onCastSelfBuffs) {
+    for (const grant of buffCfg.onCastSelfBuffs) {
+      const inst = applyBuff(f, grant.buffId, grant.stacks, grant.durationFrames);
+      const def = BUFF_REGISTRY[grant.buffId];
+      pushEffect(
+        state,
+        'floatingText',
+        f.x,
+        f.y,
+        f.z + 128,
+        28,
+        def.color,
+        `${def.name} ×${inst.stacks}`,
+      );
+    }
+  }
+  if (buffCfg?.stackSynergy && buffCfg.stackSynergy.source === 'self') {
+    const syn = buffCfg.stackSynergy;
+    const stacks = getBuffStacks(f, syn.buffId);
+    if (stacks >= syn.minStacks) {
+      const used = syn.consumeOnTrigger ? consumeBuffStacks(f, syn.buffId) : stacks;
+      if (syn.damageBonusPerStack) {
+        f.activeSkillDamageMult += syn.damageBonusPerStack * used;
+      }
+      if (syn.unblockableAtStacks !== undefined && used >= syn.unblockableAtStacks) {
+        f.activeSkillUnblockable = true;
+      }
+      const tag = f.activeSkillUnblockable ? ' [破防!]' : '';
+      pushEffect(
+        state,
+        'floatingText',
+        f.x,
+        f.y,
+        f.z + 140,
+        34,
+        '#fde047',
+        `${syn.triggerLabel ?? '层数强化!'} ×${used}${tag}`,
+      );
+    }
+  }
+
+  if (move.superArmor) {
+    f.superArmorFrames = move.totalFrames;
+  }
+  // 副本与剧情模式抗打断加强：重段普攻 (3A/4A/5A) 与全部技能释放期间自带抗打断霸体
+  if (
+    f.pveEnhancedAction &&
+    (skillId === 'atk3' ||
+      skillId === 'atk4' ||
+      skillId === 'atk5' ||
+      skillId === 'skill1' ||
+      skillId === 'skill2' ||
+      skillId === 'skill3')
+  ) {
+    f.superArmorFrames = Math.max(f.superArmorFrames, move.totalFrames);
+  }
+  if (move.invincibleEnd) {
+    f.invincibleFrames = Math.max(f.invincibleFrames, move.invincibleEnd);
+  }
+  if (move.activateFormFrames) {
+    f.formFrames = move.activateFormFrames;
+    f.maxFormFrames = move.activateFormFrames;
+    if (f.config.formGuardGauge) {
+      f.maxGuardGauge = f.config.formGuardGauge;
+      f.guardGauge = Math.min(f.maxGuardGauge, f.guardGauge + f.config.formGuardGauge * 0.5);
+      f.guardCooldownFrames = 0;
+    }
+    pushEffect(
+      state,
+      'floatingText',
+      f.x,
+      f.y,
+      f.z + 142,
+      36,
+      '#c4b5fd',
+      `音符化剑! 护盾${f.maxGuardGauge}`,
+    );
+  }
+  if (skillId === 'skill3') {
+    if (isGunShot) {
+      pushEffect(
+        state,
+        'muzzleFlash',
+        f.x + f.facing * 48,
+        f.y,
+        f.z + 64,
+        7,
+        '#C2A679',
+        undefined,
+        f.facing,
+      );
+    } else {
+      state.hitstopFrames = Math.max(state.hitstopFrames, 10);
+      state.screenShake = Math.max(state.screenShake, 10);
+      pushEffect(
+        state,
+        'skill3Flash',
+        f.x,
+        f.y,
+        f.z + 60,
+        28,
+        f.config.accentColor,
+        f.config.skillNames.skill3,
+      );
+      if (reloadedAmmo > 0) {
+        pushEffect(
+          state,
+          'floatingText',
+          f.x,
+          f.y,
+          f.z + 144,
+          36,
+          '#C2A679',
+          `M45A1上膛! ${reloadedAmmo}发`,
+        );
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * 火影式“替身脱身”：在受击僵直、击飞浮空或倒地时按闪避键触发
+ * - 瞬间清除受击控制并无敌闪现到对手侧后方（若玩家按住方向则顺方向脱身）
+ * - 独立于普通闪避冷却（PVE 6s / PVP 10s），保留“逼替身/抓空档”的博弈感
+ */
+function tryTriggerSubstitution(
+  state: GameState,
+  f: Fighter,
+  input: InputFrame,
+): boolean {
+  if (f.substitutionCooldownFrames > 0) return false;
+  if (
+    f.state !== 'hitstun' &&
+    f.state !== 'launched' &&
+    f.state !== 'knockdown'
+  ) {
+    return false;
+  }
+
+  const opp = state.fighters[f.id === 0 ? 1 : 0];
+  // 若正在被对手抓投（如泷泽辰 3 技能），立刻解除抓投绑定
+  if (opp.grabbedTargetId === f.id) {
+    opp.grabbedTargetId = null;
+    opp.grabSlamCount = 0;
+  }
+
+  // 原地留下替身烟雾与残影
+  pushEffect(state, 'substitutionPoof', f.x, f.y, f.z + 52, 22, '#e2e8f0');
+  pushEffect(state, 'dashAfterimage', f.x, f.y, f.z, 14, '#38bdf8', undefined, f.facing);
+
+  let targetX: number;
+  let targetY = f.y;
+  if (input.moveX !== 0 || input.moveY !== 0) {
+    // 玩家明确推了方向，顺方向拉开/绕位
+    targetX = clamp(f.x + input.moveX * 120, ARENA_MIN_X + 18, ARENA_MAX_X - 18);
+    targetY = clamp(f.y + input.moveY * 52, ARENA_MIN_Y + 8, ARENA_MAX_Y - 8);
+  } else {
+    // 默认绕到对手身后，若身后贴墙则改落对手身前安全位
+    const behindDir = opp.facing === 1 ? -1 : 1;
+    const rawBehindX = opp.x + behindDir * SUBSTITUTION_BEHIND_OFFSET_X;
+    if (rawBehindX >= ARENA_MIN_X + 20 && rawBehindX <= ARENA_MAX_X - 20) {
+      targetX = rawBehindX;
+    } else {
+      targetX = clamp(
+        opp.x - behindDir * SUBSTITUTION_BEHIND_OFFSET_X,
+        ARENA_MIN_X + 20,
+        ARENA_MAX_X - 20,
+      );
+    }
+    targetY = clamp(opp.y, ARENA_MIN_Y + 8, ARENA_MAX_Y - 8);
+  }
+
+  f.x = targetX;
+  f.y = targetY;
+  f.z = 0;
+  f.vx = 0;
+  f.vy = 0;
+  f.vz = 0;
+  f.stunFrames = 0;
+  f.yellowProtected = false;
+  f.protection = 0;
+  f.dashFrames = 0;
+  f.facing = opp.x >= f.x ? 1 : -1;
+  enterState(f, 'idle');
+
+  const subCd =
+    state.matchRule === 'pve'
+      ? Math.round(SUBSTITUTION_COOLDOWN_PVE * f.pveCooldownMult)
+      : SUBSTITUTION_COOLDOWN_PVP;
+  f.maxSubstitutionCooldownFrames = subCd;
+  f.substitutionCooldownFrames = subCd;
+  f.invincibleFrames = Math.max(
+    f.invincibleFrames,
+    state.matchRule === 'pve' ? SUBSTITUTION_INVINCIBLE_PVE : SUBSTITUTION_INVINCIBLE_PVP,
+  );
+  f.counter3AWindowFrames = Math.max(f.counter3AWindowFrames, 36);
+
+  state.hitstopFrames = Math.max(state.hitstopFrames, state.matchRule === 'pve' ? 5 : 4);
+  pushEffect(state, 'substitutionPoof', f.x, f.y, 52, 18, '#38bdf8');
+  pushEffect(
+    state,
+    'floatingText',
+    f.x,
+    f.y,
+    f.z + 138,
+    34,
+    '#38bdf8',
+    '替身脱身! →3A',
+  );
+  return true;
+}
+
+/**
+ * 主动跳跃：在地面站立、移动、格挡或普攻取消窗后可随时起跳，躲避红圈/低空弹幕或打立体空战
+ */
+function tryStartJump(state: GameState, f: Fighter, input: InputFrame): boolean {
+  if (f.z > 1) return false;
+  const canJumpFromAttack =
+    f.state === 'attack' &&
+    f.currentSkill !== null &&
+    f.currentSkill.startsWith('atk') &&
+    f.stateFrame >= Math.max(1, getFighterMove(f, f.currentSkill).cancelStart - 2);
+  if (
+    f.state !== 'idle' &&
+    f.state !== 'move' &&
+    f.state !== 'guard' &&
+    !canJumpFromAttack
+  ) {
+    return false;
+  }
+
+  const preserveDashVx = f.dashFrames > 0 ? f.dashVx * 0.65 : 0;
+  f.dashFrames = 0;
+  enterState(f, 'jump');
+  f.z = 2;
+  f.vz = JUMP_VELOCITY_Z;
+  f.airDashUsed = false;
+  f.airAttackUsed = false;
+  if (input.moveX !== 0) {
+    f.facing = input.moveX;
+    f.vx = input.moveX * AIR_MOVE_SPEED_X;
+  } else if (preserveDashVx !== 0) {
+    f.vx = preserveDashVx;
+  }
+  f.vy = input.moveY * AIR_MOVE_SPEED_Y;
+
+  pushEffect(state, 'dashAfterimage', f.x, f.y, 0, 8, '#e2e8f0', undefined, f.facing);
+  return true;
+}
+
+function tryStartDash(state: GameState, f: Fighter, input: InputFrame): boolean {
+  if (f.dashCooldownFrames > 0 || f.dashFrames > 0) return false;
+  const isAirborne = f.z > 1 || f.state === 'jump';
+  if (isAirborne && f.airDashUsed) return false;
+  // 允许在 idle / move / guard / jump / attack 中随时发动闪避（普攻/技能与空中均可闪避！）
+  if (
+    f.state !== 'idle' &&
+    f.state !== 'move' &&
+    f.state !== 'guard' &&
+    f.state !== 'jump' &&
+    f.state !== 'attack'
+  ) {
+    return false;
+  }
+  const cost = f.config.dashEnergyCost;
+  if (cost > 0 && getTotalEnergy(f) < cost) return false;
+
+  // 若正在出招中闪避取消，干净退出攻击态但保留普攻连段记忆，方便闪完接着打下一段
+  if (f.state === 'attack') {
+    if (f.grabbedTargetId !== null) {
+      f.grabbedTargetId = null;
+      f.grabSlamCount = 0;
+    }
+    enterState(f, isAirborne ? 'jump' : 'move');
+    f.bufferedAction = null;
+    f.bufferTimer = 0;
+  }
+
+  if (isAirborne) {
+    f.airDashUsed = true;
+    f.vz = Math.max(f.vz, 2.2); // 空闪带轻微滞空托举感
+  }
+
+  if (cost > 0) {
+    spendEnergy(f, cost);
+  }
+  f.dashFrames = DASH_DURATION_FRAMES;
+  // 统一闪避冷却与无敌帧：PVE 宽松爽快，PVP 适度收敛防无限赖皮
+  f.dashCooldownFrames = f.pveEnhancedAction
+    ? Math.round(DASH_COOLDOWN_FRAMES * 0.65)
+    : state.matchRule === 'pve'
+      ? Math.round(DASH_COOLDOWN_FRAMES * 0.8)
+      : DASH_COOLDOWN_FRAMES;
+  const dashInvFrames =
+    state.matchRule === 'pve'
+      ? f.pveEnhancedAction
+        ? DASH_INVINCIBLE_FRAMES_PVE + 2
+        : DASH_INVINCIBLE_FRAMES_PVE
+      : DASH_INVINCIBLE_FRAMES_PVP;
+  f.invincibleFrames = Math.max(f.invincibleFrames, dashInvFrames);
+
+  const dirX = input.moveX !== 0 ? input.moveX : input.moveY === 0 ? f.facing : 0;
+  const dirY = input.moveY;
+  if (dirX !== 0) {
+    f.facing = dirX as Facing;
+  }
+
+  // 斜向位移做归一化，保持速度一致
+  const diag = dirX !== 0 && dirY !== 0 ? 0.7071 : 1;
+  const dashBoost = f.pveEnhancedAction ? 1.15 : 1;
+  f.dashVx = dirX * DASH_SPEED_X * diag * dashBoost;
+  f.dashVy = dirY * DASH_SPEED_Y * diag * dashBoost;
+
+  pushEffect(
+    state,
+    'dashAfterimage',
+    f.x,
+    f.y,
+    f.z,
+    12,
+    f.config.accentColor,
+    undefined,
+    f.facing,
+  );
+  return true;
+}
+
+function extractEdgeAction(curr: InputFrame, prev: InputFrame): BufferedAction {
+  if (curr.domain && !prev.domain) return 'domain';
+  if (curr.skill3 && !prev.skill3) return 'skill3';
+  if (curr.skill2 && !prev.skill2) return 'skill2';
+  if (curr.skill1 && !prev.skill1) return 'skill1';
+  if (curr.attack && !prev.attack) return 'attack';
+  return null;
+}
+
+function consumeBufferedAction(
+  state: GameState,
+  f: Fighter,
+  input: InputFrame,
+): void {
+  if (!f.bufferedAction) return;
+
+  // 0. 独立领域技（如泷泽辰「领域·猫野大行军」）
+  if (f.bufferedAction === 'domain') {
+    if (tryStartDomain(state, f)) {
+      f.bufferedAction = null;
+      f.bufferTimer = 0;
+    }
+    return;
+  }
+
+  // 1. 在普通/格挡/空中或“允许受击释放”的异常状态下直接出招
+  if (f.bufferedAction === 'attack') {
+    if (f.state === 'jump') {
+      if (!f.airAttackUsed) {
+        if (input.moveX !== 0) f.facing = input.moveX;
+        if (startSkill(state, f, 'airAtk', input.moveX)) {
+          f.airAttackUsed = true;
+          f.vz = Math.max(f.vz, 4.2); // 空中出招自带轻微滞空托举
+          f.bufferedAction = null;
+          f.bufferTimer = 0;
+        }
+      }
+      return;
+    }
+    if (f.state === 'idle' || f.state === 'move' || f.state === 'guard') {
+      if (input.moveX !== 0) f.facing = input.moveX;
+      const maxBasicLen = getMaxBasicComboLength(f);
+      // 1. 副本/剧情模式闪避反击 & 格挡反击窗口：反击直接进入 3A（附带 +35% 反击增伤与霸体）
+      let startAtk: BasicAttackId = 'atk1';
+      let isCounter3A = false;
+      if (f.counter3AWindowFrames > 0) {
+        startAtk = BASIC_COMBO_ORDER[Math.min(2, maxBasicLen - 1)];
+        isCounter3A = true;
+        f.counter3AWindowFrames = 0;
+        f.perfectGuardWindowFrames = 0;
+        pushEffect(
+          state,
+          'floatingText',
+          f.x,
+          f.y,
+          f.z + 136,
+          30,
+          '#fde047',
+          '反击·直入3A!',
+        );
+      } else if (f.perfectGuardWindowFrames > 0) {
+        const idx = clamp(f.config.perfectGuardComboStep - 1, 0, maxBasicLen - 1);
+        startAtk = BASIC_COMBO_ORDER[idx];
+        f.perfectGuardWindowFrames = 0;
+        pushEffect(
+          state,
+          'floatingText',
+          f.x,
+          f.y,
+          f.z + 130,
+          28,
+          '#fde047',
+          `完挡反击·${idx + 1}A!`,
+        );
+      } else if (f.basicComboResetTimer > 0 && f.nextBasicComboIndex > 0 && f.nextBasicComboIndex < maxBasicLen) {
+        startAtk = BASIC_COMBO_ORDER[clamp(f.nextBasicComboIndex, 0, maxBasicLen - 1)];
+      }
+      if (startSkill(state, f, startAtk, input.moveX)) {
+        if (isCounter3A) {
+          const counterMult = state.matchRule === 'pve' ? 1.35 : 1.2;
+          f.activeSkillDamageMult = Math.max(f.activeSkillDamageMult, counterMult);
+          f.superArmorFrames = Math.max(f.superArmorFrames, state.matchRule === 'pve' ? 24 : 14);
+        }
+        f.bufferedAction = null;
+        f.bufferTimer = 0;
+      }
+      return;
+    }
+  } else if (canUseSkillInCurrentState(f, f.bufferedAction)) {
+    if (input.moveX !== 0) f.facing = input.moveX;
+    if (startSkill(state, f, f.bufferedAction, input.moveX)) {
+      f.bufferedAction = null;
+      f.bufferTimer = 0;
+    }
+    return;
+  }
+
+  // 2. 在攻击取消窗口内衔接下一段普攻或技能取消（适当提前 2 帧宽容度，手感更顺）
+  if (f.state === 'attack' && f.currentSkill) {
+    const curMove = getFighterMove(f, f.currentSkill);
+    const isNonHitCancelable = Boolean(curMove.stanceToggle) || (f.currentSkill === 'skill3' && f.lastSkill3WasShot);
+    const effectiveCancelStart = isNonHitCancelable
+      ? curMove.cancelStart
+      : Math.max(curMove.activeStart + 1, curMove.cancelStart - 2);
+    if (f.stateFrame < effectiveCancelStart) return;
+
+    if (f.bufferedAction === 'attack') {
+      if (curMove.nextCombo) {
+        const nextIdx = BASIC_COMBO_ORDER.indexOf(curMove.nextCombo);
+        if (nextIdx >= 0 && nextIdx < getMaxBasicComboLength(f)) {
+          if (input.moveX !== 0) f.facing = input.moveX;
+          if (startSkill(state, f, curMove.nextCombo, input.moveX)) {
+            f.bufferedAction = null;
+            f.bufferTimer = 0;
+          }
+        }
+        return;
+      }
+      // 1 技能切正反手或 M45A1 点射后可无缝续接下一段普攻（不重置回 1A）
+      if (isNonHitCancelable) {
+        const maxBasicLen = getMaxBasicComboLength(f);
+        const resumeIdx =
+          f.basicComboResetTimer > 0 && f.nextBasicComboIndex > 0 && f.nextBasicComboIndex < maxBasicLen
+            ? f.nextBasicComboIndex
+            : 0;
+        const nextAtk = BASIC_COMBO_ORDER[resumeIdx];
+        if (input.moveX !== 0) f.facing = input.moveX;
+        if (startSkill(state, f, nextAtk, input.moveX)) {
+          f.bufferedAction = null;
+          f.bufferTimer = 0;
+        }
+        return;
+      }
+    }
+
+    const isBasicAttack = f.currentSkill.startsWith('atk');
+    if (
+      (isBasicAttack || isNonHitCancelable) &&
+      (f.bufferedAction === 'skill1' ||
+        f.bufferedAction === 'skill2' ||
+        f.bufferedAction === 'skill3')
+    ) {
+      // 防止同一技能在取消窗内自我无限重入（点射由 gunShotCooldownFrames 限制）
+      if (f.bufferedAction === f.currentSkill && !curMove.stanceToggle) return;
+      if (input.moveX !== 0) f.facing = input.moveX;
+      if (startSkill(state, f, f.bufferedAction, input.moveX)) {
+        f.bufferedAction = null;
+        f.bufferTimer = 0;
+      }
+    }
+  }
+}
+
+function triggerGuardBreak(state: GameState, defender: Fighter): void {
+  defender.guardGauge = 0;
+  defender.guardCooldownFrames = GUARD_BREAK_COOLDOWN_FRAMES;
+  defender.stunFrames = GUARD_BREAK_STUN_FRAMES;
+  defender.dashFrames = 0;
+  defender.vx = -defender.facing * 6;
+  enterState(defender, 'guardBreak');
+  state.hitstopFrames = Math.max(state.hitstopFrames, 8);
+  state.screenShake = Math.max(state.screenShake, 8);
+  pushEffect(state, 'guardBreakBurst', defender.x, defender.y, defender.z + 60, 24, '#ef4444');
+  pushEffect(state, 'floatingText', defender.x, defender.y, defender.z + 135, 38, '#f87171', '破防! 冷却2s');
+}
+
+function applyHit(
+  state: GameState,
+  attacker: Fighter,
+  defender: Fighter,
+  move: SkillMove,
+  hitX: number,
+  hitY: number,
+  hitZ: number,
+  sourceX: number,
+): boolean {
+  if (defender.state === 'ko') return false;
+  if (defender.invincibleFrames > 0) {
+    // 全模式极限闪避：在闪避无敌帧内躲过攻击时，激活反击直入 3A 窗口 + 回能奖励
+    if (defender.dashFrames > 0 && defender.counter3AWindowFrames < 25) {
+      defender.counter3AWindowFrames = PERFECT_DODGE_COUNTER_WINDOW;
+      defender.energy = roundEnergy(
+        Math.min(defender.maxEnergy, defender.energy + PERFECT_DODGE_ENERGY_GAIN),
+      );
+      state.hitstopFrames = Math.max(state.hitstopFrames, state.matchRule === 'pve' ? 5 : 3);
+      pushEffect(state, 'perfectGuardFlash', defender.x, defender.y, defender.z + 65, 16, '#fde047');
+      pushEffect(
+        state,
+        'floatingText',
+        defender.x,
+        defender.y,
+        defender.z + 140,
+        32,
+        '#fde047',
+        '极限闪避! →3A',
+      );
+    }
+    return false;
+  }
+  if (defender.state === 'knockdown' && !move.canHitGround) return false;
+  if (defender.yellowProtected && defender.z <= 1) return false;
+
+  const attStats = aggregateBuffStats(attacker);
+  const defStats = aggregateBuffStats(defender);
+  const buffCfg = attacker.config.skillBuffs[move.id];
+
+  // 检查目标 Debuff 层数是否触发破防（例如北笙 3 技能打满 3 层奶渍破盾）
+  const targetUnblockable =
+    buffCfg?.stackSynergy?.source === 'target' &&
+    buffCfg.stackSynergy.unblockableAtStacks !== undefined &&
+    getBuffStacks(defender, buffCfg.stackSynergy.buffId) >=
+      buffCfg.stackSynergy.unblockableAtStacks;
+
+  const isUnblockable = Boolean(
+    move.unblockable || attacker.activeSkillUnblockable || targetUnblockable,
+  );
+
+  // 强化招架弹反判定（如琴吹未夜 2 技能：60 帧内视为完挡不耗盾并触发特殊弹反；可被抓取技破招）
+  if (
+    defender.state === 'attack' &&
+    defender.currentSkill === 'skill2' &&
+    defender.parryActiveFrames > 0
+  ) {
+    const parryMove = getFighterMove(defender, 'skill2');
+    const parrySpec = parryMove.parrySpec;
+    if (parrySpec) {
+      if (move.grabSlam) {
+        // 抓取技直接破除强化招架！
+        defender.parryActiveFrames = 0;
+        pushEffect(
+          state,
+          'floatingText',
+          defender.x,
+          defender.y,
+          defender.z + 142,
+          34,
+          '#fb7185',
+          '抓取破招!',
+        );
+      } else {
+        // 触发强化弹反：免伤、不耗格挡条、+1 额外能量、反击 135 伤 + 40 帧眩晕
+        defender.parryActiveFrames = 0;
+        defender.facing = attacker.x >= defender.x ? 1 : -1;
+        enterState(defender, 'idle');
+        defender.invincibleFrames = Math.max(defender.invincibleFrames, 14);
+        const gained = grantBonusEnergy(defender, parrySpec.bonusEnergyGain);
+
+        const pveBoost =
+          state.matchRule === 'pve' && defender.id === 0 ? 1.25 * defender.pveAtkMult : 1;
+        const bossMult = attacker.isBoss && attacker.staggerFrames > 0 ? 1.5 : 1;
+        const counterDmg = Math.max(
+          1,
+          Math.round(parrySpec.counterDamage * pveBoost * bossMult),
+        );
+
+        state.hitstopFrames = Math.max(state.hitstopFrames, 10);
+        state.screenShake = Math.max(state.screenShake, 8);
+        pushEffect(state, 'parryFlash', hitX, hitY, hitZ, 20, '#9BB89F');
+        pushEffect(
+          state,
+          'bladeSlash',
+          attacker.x,
+          attacker.y,
+          attacker.z + 62,
+          14,
+          '#9BB89F',
+          undefined,
+          defender.facing,
+        );
+
+        if (attacker.state !== 'ko') {
+          attacker.hp = Math.max(0, attacker.hp - counterDmg);
+          defender.comboCount += 1;
+          defender.comboTimer = COMBO_DISPLAY_FRAMES;
+          const pushDir: Facing = defender.x <= attacker.x ? 1 : -1;
+          attacker.vx = pushDir * parrySpec.counterKnockbackX;
+          attacker.vy = 0;
+          attacker.dashFrames = 0;
+          if (attacker.hp <= 0) {
+            attacker.vz = 12;
+            attacker.stunFrames = 999;
+            enterState(attacker, 'ko');
+            state.winner = defender.id;
+            state.hitstopFrames = 16;
+            state.screenShake = 14;
+          } else {
+            attacker.stunFrames =
+              state.matchRule === 'pve'
+                ? Math.max(16, Math.round(parrySpec.counterStunFrames * 0.6))
+                : parrySpec.counterStunFrames;
+            enterState(attacker, 'hitstun');
+          }
+        }
+
+        const energyTag = gained > 0 ? ` +${gained}额外能` : '';
+        pushEffect(
+          state,
+          'floatingText',
+          defender.x,
+          defender.y,
+          defender.z + 138,
+          36,
+          '#9BB89F',
+          `强化弹反! -${counterDmg}${energyTag}`,
+        );
+        return true;
+      }
+    }
+  }
+
+  // 正面格挡判定：攻击来源位于防御者正前方（允许中心 14px 容差）
+  const isFrontAttack = (sourceX - defender.x) * defender.facing >= -14;
+  const isGuardingFront =
+    defender.state === 'guard' &&
+    isFrontAttack &&
+    !isUnblockable &&
+    defender.guardCooldownFrames === 0;
+
+  if (isGuardingFront) {
+    // 远近自动双格挡（如泷泽辰：按攻击来源距离区分远猫爪 70%不可完挡 / 近佩剑 50%可完挡，虚弱期失猫爪强制佩剑）
+    const dualGuard = defender.config.dualGuard;
+    let damageReduction = defender.config.baseGuardReduction ?? GUARD_DAMAGE_REDUCTION;
+    let allowPerfectGuard = true;
+    let guardLabelPrefix = '格挡';
+    let guardSparkColor = '#38bdf8';
+
+    if (dualGuard) {
+      const distToAttacker = Math.hypot(
+        attacker.x - defender.x,
+        (attacker.y - defender.y) * 1.4,
+      );
+      const isRangedByDist =
+        defender.weakenedFrames === 0 && distToAttacker > dualGuard.rangedDistanceThreshold;
+      if (isRangedByDist) {
+        damageReduction = dualGuard.rangedReduction;
+        allowPerfectGuard = dualGuard.rangedAllowPerfect;
+        defender.lastGuardMode = 'ranged';
+        guardLabelPrefix = '猫爪格挡';
+        guardSparkColor = '#f4b6c2';
+      } else {
+        damageReduction = dualGuard.meleeReduction;
+        allowPerfectGuard = dualGuard.meleeAllowPerfect;
+        defender.lastGuardMode = 'melee';
+        guardLabelPrefix = '佩剑格挡';
+        guardSparkColor = '#93c5fd';
+      }
+    }
+
+    const isPerfect = allowPerfectGuard && defender.guardHoldFrames <= PERFECT_GUARD_FRAMES;
+    const guardMult = (move.guardDamageMultiplier ?? 1) * defStats.guardTakenMult;
+
+    if (isPerfect) {
+      // 完美格挡：完全抵挡伤害 + 大量消耗格挡条 + 激活跳段反击窗口
+      const gaugeCost = PERFECT_GUARD_GAUGE_COST + move.damage * 0.2 * guardMult;
+      defender.guardGauge = Math.max(0, defender.guardGauge - gaugeCost);
+      defender.perfectGuardWindowFrames = PERFECT_GUARD_COUNTER_WINDOW;
+      if (defender.pveEnhancedAction) {
+        defender.counter3AWindowFrames = 45;
+      }
+
+      const bonusGained = grantBonusEnergy(defender, 1);
+
+      state.hitstopFrames = Math.max(state.hitstopFrames, 9);
+      state.screenShake = Math.max(state.screenShake, 5);
+      pushEffect(state, 'perfectGuardFlash', hitX, hitY, hitZ, 18, '#facc15');
+
+      // 角色专属完美格挡反弹（如恬溪常态音波反弹 60%、音剑弹反 85% + 反震硬直）
+      const reflectRatio =
+        defender.formFrames > 0
+          ? defender.config.formPerfectGuardReflectRatio ?? defender.config.perfectGuardReflectRatio
+          : defender.config.perfectGuardReflectRatio;
+      if (reflectRatio && reflectRatio > 0 && attacker.state !== 'ko') {
+        const reflectDmg = Math.max(1, Math.round(move.damage * reflectRatio));
+        attacker.hp = Math.max(0, attacker.hp - reflectDmg);
+        const label = defender.formFrames > 0 ? `剑气弹反 -${reflectDmg}!` : `音波反弹 -${reflectDmg}!`;
+        pushEffect(state, 'floatingText', attacker.x, attacker.y, attacker.z + 125, 34, '#c4b5fd', label);
+        pushEffect(state, 'hitSpark', attacker.x, attacker.y, attacker.z + 65, 12, '#c4b5fd');
+        if (attacker.hp <= 0) {
+          enterState(attacker, 'ko');
+          state.winner = defender.id;
+        } else if (defender.formFrames > 0 && attacker.superArmorFrames <= 0) {
+          attacker.stunFrames = 16;
+          enterState(attacker, 'hitstun');
+        }
+      } else {
+        const perfLabel = dualGuard
+          ? '佩剑完挡!'
+          : bonusGained > 0
+            ? `完美格挡! +${bonusGained}额外能`
+            : '完美格挡!';
+        pushEffect(state, 'floatingText', defender.x, defender.y, defender.z + 125, 34, '#fde047', perfLabel);
+      }
+
+      if (defender.guardGauge <= 0) {
+        // 若格挡条耗尽，仍进入 2s 冷却但保留本次完美免伤
+        defender.guardCooldownFrames = GUARD_BREAK_COOLDOWN_FRAMES;
+        enterState(defender, 'idle');
+        pushEffect(state, 'floatingText', defender.x, defender.y, defender.z + 95, 30, '#fb923c', '盾耗尽 2sCD');
+      }
+      return true;
+    }
+
+    // 普通正面格挡：按减伤比例扣血，按攻击力削减格挡条
+    const reducedDamage = Math.max(1, Math.round(move.damage * (1 - damageReduction)));
+    defender.hp = Math.max(0, defender.hp - reducedDamage);
+    const gaugeCost = move.damage * GUARD_GAUGE_DAMAGE_RATIO * guardMult;
+    defender.guardGauge = Math.max(0, defender.guardGauge - gaugeCost);
+
+    const pushDir: Facing = sourceX <= defender.x ? 1 : -1;
+    defender.vx = pushDir * move.knockbackX * 0.55;
+    state.hitstopFrames = Math.max(state.hitstopFrames, Math.max(3, move.hitstop - 2));
+    pushEffect(state, 'guardSpark', hitX, hitY, hitZ, 12, guardSparkColor);
+    pushEffect(state, 'floatingText', defender.x, defender.y, defender.z + 115, 26, guardSparkColor, `${guardLabelPrefix} -${reducedDamage}`);
+
+    if (defender.hp <= 0) {
+      enterState(defender, 'ko');
+      state.winner = attacker.id;
+      state.hitstopFrames = 16;
+      return true;
+    }
+
+    if (defender.guardGauge <= 0) {
+      triggerGuardBreak(state, defender);
+    } else if (defender.pveEnhancedAction) {
+      // 副本/剧情模式：格挡成功后激活格挡反击窗口（按普攻直入 3A！）
+      defender.counter3AWindowFrames = 45;
+      pushEffect(
+        state,
+        'floatingText',
+        defender.x,
+        defender.y,
+        defender.z + 138,
+        28,
+        '#fde047',
+        '格挡反击! →3A',
+      );
+    }
+    return true;
+  }
+
+  // 抓取连砸起手命中（如泷泽辰 3 技能：捕获后锁定目标，交由后续 3 段砸地打出 3 × 90 伤害）
+  if (move.grabSlam && move.damage === 0) {
+    attacker.grabbedTargetId = defender.id;
+    attacker.grabSlamCount = 0;
+    defender.dashFrames = 0;
+    defender.vx = 0;
+    defender.vy = 0;
+    defender.vz = 0;
+    defender.z = 0;
+    defender.stunFrames = 56;
+    enterState(defender, 'hitstun');
+    state.hitstopFrames = Math.max(state.hitstopFrames, move.hitstop);
+    state.screenShake = Math.max(state.screenShake, 6);
+    pushEffect(state, 'hitSpark', hitX, hitY, hitZ, 14, '#f4b6c2');
+    pushEffect(state, 'floatingText', defender.x, defender.y, defender.z + 135, 32, '#fbcfe8', '巨爪捕获!');
+    return true;
+  }
+
+  // 计算最终伤害（基础伤害 × 自身层数强化 × 攻方Buff × 守方易伤 + 目标层数引爆）
+  let synergyDamageMult = attacker.activeSkillDamageMult;
+  let bonusFlatDamage = 0;
+  let extraEnergyDrain = 0;
+
+  if (buffCfg?.stackSynergy && buffCfg.stackSynergy.source === 'target') {
+    const syn = buffCfg.stackSynergy;
+    const stacks = getBuffStacks(defender, syn.buffId);
+    if (stacks >= syn.minStacks) {
+      const used = syn.consumeOnTrigger ? consumeBuffStacks(defender, syn.buffId) : stacks;
+      if (syn.damageBonusPerStack) synergyDamageMult += syn.damageBonusPerStack * used;
+      if (syn.bonusFlatDamagePerStack) bonusFlatDamage += syn.bonusFlatDamagePerStack * used;
+      if (syn.energyDrainTargetOnTrigger) extraEnergyDrain += syn.energyDrainTargetOnTrigger;
+      pushEffect(
+        state,
+        'floatingText',
+        defender.x,
+        defender.y,
+        defender.z + 145,
+        36,
+        '#f43f5e',
+        `${syn.triggerLabel ?? '印记引爆!'} ×${used}`,
+      );
+    }
+  }
+
+  // PVE 数值倍率：1P 玩家基础爽感 ×1.25 + 等级/装备攻击加成；2P 敌人受三档难度攻击倍率缩放；Boss 破防虚弱承伤 ×1.5
+  const pvePlayerBoost =
+    state.matchRule === 'pve'
+      ? attacker.id === 0
+        ? 1.25 * attacker.pveAtkMult
+        : attacker.pveAtkMult
+      : 1;
+  const bossStaggerMult = defender.isBoss && defender.staggerFrames > 0 ? 1.5 : 1;
+
+  const finalDamage = Math.max(
+    1,
+    Math.round(
+      (move.damage * synergyDamageMult * attStats.damageDealtMult * defStats.damageTakenMult +
+        bonusFlatDamage) *
+        pvePlayerBoost *
+        bossStaggerMult,
+    ),
+  );
+
+  // 正常命中：扣血
+  defender.hp = Math.max(0, defender.hp - finalDamage);
+
+  // PVE Boss 韧性削减与破防虚弱触发
+  if (defender.isBoss && defender.hp > 0 && defender.staggerFrames <= 0 && defender.maxToughness > 0) {
+    const toughLoss = Math.max(6, Math.round(finalDamage * 0.65 * attacker.pveToughnessDmgMult));
+    defender.toughness = Math.max(0, defender.toughness - toughLoss);
+    if (defender.toughness <= 0) {
+      defender.staggerFrames = 180; // 3 秒破防虚弱期（承伤 ×1.5）
+      defender.stunFrames = 24;
+      enterState(defender, 'hitstun');
+      state.hitstopFrames = Math.max(state.hitstopFrames, 10);
+      state.screenShake = Math.max(state.screenShake, 10);
+      pushEffect(state, 'guardBreakBurst', defender.x, defender.y, defender.z + 65, 28, '#facc15');
+      pushEffect(
+        state,
+        'floatingText',
+        defender.x,
+        defender.y,
+        defender.z + 152,
+        45,
+        '#fde047',
+        '破韧虚弱! 承伤×1.5',
+      );
+    }
+  }
+
+  // 普攻充能：优先支持角色固定回能（flatEnergyGain），否则按 multiplier * energyUnitX
+  const baseEnergyGain =
+    move.flatEnergyGain !== undefined
+      ? move.flatEnergyGain
+      : move.energyGainMultiplier > 0
+        ? move.energyGainMultiplier * attacker.config.energyUnitX
+        : 0;
+  if (baseEnergyGain > 0) {
+    const gain =
+      (baseEnergyGain + (move.energyGainMultiplier > 0 ? attStats.energyGainBonus : 0)) *
+      attacker.pveEnergyGainMult;
+    attacker.energy = roundEnergy(Math.min(attacker.maxEnergy, attacker.energy + gain));
+  }
+
+  // 被攻击后按角色配置削减防御方能量（含引爆额外削能）
+  const totalEnergyLoss = defender.config.energyLossOnHit + extraEnergyDrain;
+  if (totalEnergyLoss > 0 && defender.energy > 0) {
+    defender.energy = roundEnergy(Math.max(0, defender.energy - totalEnergyLoss));
+  }
+
+  // 技能命中施加 Buff / Debuff
+  if (buffCfg?.onHitSelfBuffs) {
+    for (const grant of buffCfg.onHitSelfBuffs) {
+      const inst = applyBuff(attacker, grant.buffId, grant.stacks, grant.durationFrames);
+      const def = BUFF_REGISTRY[grant.buffId];
+      pushEffect(
+        state,
+        'floatingText',
+        attacker.x,
+        attacker.y,
+        attacker.z + 132,
+        28,
+        def.color,
+        `${def.name} ×${inst.stacks}`,
+      );
+    }
+  }
+  if (buffCfg?.onHitTargetBuffs && defender.hp > 0) {
+    for (const grant of buffCfg.onHitTargetBuffs) {
+      const inst = applyBuff(defender, grant.buffId, grant.stacks, grant.durationFrames);
+      const def = BUFF_REGISTRY[grant.buffId];
+      pushEffect(
+        state,
+        'floatingText',
+        defender.x,
+        defender.y,
+        defender.z + 132,
+        28,
+        def.color,
+        `${def.name} ×${inst.stacks}`,
+      );
+    }
+  }
+
+  // 连击计数
+  attacker.comboCount += 1;
+  attacker.comboTimer = COMBO_DISPLAY_FRAMES;
+
+  // 顿帧与震屏
+  state.hitstopFrames = Math.max(state.hitstopFrames, move.hitstop);
+  if (move.shake) {
+    state.screenShake = Math.max(state.screenShake, move.shake);
+  }
+
+  pushEffect(state, 'hitSpark', hitX, hitY, hitZ, 12, '#fde047');
+  const label = isUnblockable && defender.state === 'guard'
+    ? `破盾 -${finalDamage}`
+    : !isFrontAttack && defender.state === 'guard'
+      ? `背刺 -${finalDamage}`
+      : `-${finalDamage}`;
+  pushEffect(
+    state,
+    'floatingText',
+    defender.x,
+    defender.y,
+    defender.z + 115,
+    30,
+    move.id === 'skill3' ? '#fb7185' : !isFrontAttack && defender.state === 'guard' ? '#f97316' : '#ffffff',
+    label,
+  );
+
+  // KO 判定
+  if (defender.hp <= 0) {
+    defender.vx = attacker.facing * 10;
+    defender.vz = 12;
+    defender.dashFrames = 0;
+    defender.stunFrames = 999;
+    enterState(defender, 'ko');
+    state.winner = attacker.id;
+    state.hitstopFrames = 16;
+    state.screenShake = 14;
+    return true;
+  }
+
+  // 无僵直技能（如北笙 1A 奶泡 / 2A 奶束）：只造成伤害与击退，不打断对手动作
+  if (move.noStun || move.hitstun <= 0) {
+    if (move.knockbackX > 0 && defender.superArmorFrames <= 0) {
+      const pushDir: Facing = sourceX <= defender.x ? 1 : -1;
+      defender.x = clamp(defender.x + pushDir * move.knockbackX * 2.2, ARENA_MIN_X, ARENA_MAX_X);
+    }
+    return true;
+  }
+
+  // 霸体或 PVE Boss 韧性未破时：只扣血不进僵直
+  if (defender.superArmorFrames > 0 || (defender.isBoss && defender.toughness > 0 && defender.staggerFrames <= 0)) {
+    if (defender.superArmorFrames > 0) {
+      pushEffect(state, 'floatingText', defender.x, defender.y, defender.z + 85, 22, '#f59e0b', '霸体');
+    }
+    return true;
+  }
+
+  // 全模式统一缩短受击僵直（减少罚站感；PVE 更宽松，PVP 保留连段窗口但不过长）
+  const effectiveHitstun =
+    state.matchRule === 'pve'
+      ? Math.max(4, Math.min(HITSTUN_MAX_PVE, Math.round(move.hitstun * HITSTUN_SCALE_PVE)))
+      : Math.max(6, Math.round(move.hitstun * HITSTUN_SCALE_PVP));
+
+  // 击退与浮空状态切换（支持确定性概率击飞：未触发击飞时转为纯击退且不造成僵直）
+  const pushDir: Facing = sourceX <= defender.x ? 1 : -1;
+
+  let shouldLaunchByMove = move.launchZ > 0;
+  if (shouldLaunchByMove && move.launchChance !== undefined && move.launchChance < 1) {
+    // 确定性哈希（保证联机双端结果完全一致）
+    const seed =
+      (state.frame * 2654435761) ^
+      (Math.round(defender.x) * 374761393) ^
+      (Math.round(defender.hp) * 668265263) ^
+      ((attacker.id + 1) * 1442695041);
+    const roll = ((seed >>> 0) % 100) / 100;
+    if (roll >= move.launchChance) {
+      // 触发击退而非击飞：只造成水平击退，不进入僵直也不打断对手动作
+      const pushDist = Math.max(move.knockbackX, 7.5) * 2.4;
+      defender.x = clamp(defender.x + pushDir * pushDist, ARENA_MIN_X, ARENA_MAX_X);
+      return true;
+    }
+  }
+
+  defender.facing = (pushDir * -1) as Facing;
+  defender.dashFrames = 0;
+  defender.vx = pushDir * move.knockbackX;
+  defender.vy = 0;
+
+  // 黄保值累计（用于防止枪械连射或重僵直招式在墙角无限连）
+  if (move.triggerYellowGuard && move.protectionGain > 0 && !defender.yellowProtected) {
+    defender.protection += move.protectionGain;
+    if (defender.protection >= PROTECTION_THRESHOLD) {
+      defender.yellowProtected = true;
+      defender.vz = Math.max(7.5, move.launchZ);
+      defender.vx = pushDir * Math.max(move.knockbackX, 7.0);
+      defender.stunFrames = Math.max(14, effectiveHitstun);
+      enterState(defender, 'launched');
+      pushEffect(state, 'yellowGuard', defender.x, defender.y, defender.z + 60, 26, '#facc15');
+      pushEffect(state, 'floatingText', defender.x, defender.y, defender.z + 145, 34, '#fde047', '黄保触发!');
+      return true;
+    }
+  }
+
+  const isAirborne = defender.z > 0 || shouldLaunchByMove || defender.state === 'knockdown';
+  if (isAirborne) {
+    const baseLaunch = shouldLaunchByMove ? move.launchZ : 7.5;
+    defender.vz = baseLaunch;
+    defender.stunFrames = effectiveHitstun;
+    enterState(defender, 'launched');
+  } else {
+    defender.stunFrames = effectiveHitstun;
+    enterState(defender, 'hitstun');
+  }
+
+  return true;
+}
+
+function updateFighter(
+  state: GameState,
+  f: Fighter,
+  input: InputFrame,
+  prevInput: InputFrame,
+): void {
+  // 计时器递减
+  if (f.invincibleFrames > 0) f.invincibleFrames--;
+  if (f.superArmorFrames > 0) f.superArmorFrames--;
+  if (f.cooldowns.skill1 > 0) f.cooldowns.skill1--;
+  if (f.cooldowns.skill2 > 0) f.cooldowns.skill2--;
+  if (f.cooldowns.skill3 > 0) f.cooldowns.skill3--;
+  if (f.gunShotCooldownFrames > 0) f.gunShotCooldownFrames--;
+  if (f.parryActiveFrames > 0) f.parryActiveFrames--;
+  if (f.basicAttackCooldownFrames > 0) f.basicAttackCooldownFrames--;
+  if (f.dashCooldownFrames > 0) f.dashCooldownFrames--;
+  if (f.substitutionCooldownFrames > 0) f.substitutionCooldownFrames--;
+  if (f.perfectGuardWindowFrames > 0) f.perfectGuardWindowFrames--;
+  if (f.counter3AWindowFrames > 0) f.counter3AWindowFrames--;
+
+  if (f.guardCooldownFrames > 0) {
+    f.guardCooldownFrames--;
+    if (f.guardCooldownFrames === 0 && f.guardGauge < f.maxGuardGauge * 0.3) {
+      f.guardGauge = f.maxGuardGauge * 0.3;
+    }
+  } else if (f.state !== 'guard' && f.guardGauge < f.maxGuardGauge) {
+    // 非格挡状态下自动恢复格挡条
+    f.guardGauge = Math.min(f.maxGuardGauge, f.guardGauge + GUARD_REGEN_PER_FRAME);
+  }
+
+  // 变身/强化形态倒计时（结束时护盾上限回归常态）
+  if (f.formFrames > 0) {
+    f.formFrames--;
+    if (f.formFrames === 0) {
+      const baseGuard = f.config.baseGuardGauge ?? MAX_GUARD_GAUGE;
+      f.maxGuardGauge = baseGuard;
+      f.guardGauge = Math.min(f.guardGauge, baseGuard);
+      pushEffect(state, 'floatingText', f.x, f.y, f.z + 125, 28, '#cbd5e1', '形态结束');
+    }
+  }
+
+  // 独立领域技倒计时（如泷泽辰「领域·猫野大行军」：15s 每秒落爪，结束后立刻进入 15s 失爪虚弱期）
+  if (f.domainFrames > 0 && f.config.domainSkill) {
+    const spec = f.config.domainSkill;
+    f.domainFrames--;
+    if (state.winner === null && f.state !== 'ko') {
+      f.domainTickTimer--;
+      if (f.domainTickTimer <= 0 && f.domainFrames >= 1) {
+        f.domainTickTimer = spec.tickIntervalFrames;
+        const opp = state.fighters[f.id === 0 ? 1 : 0];
+        if (opp.state !== 'ko') {
+          state.warningZones.push({
+            id: state.nextEntityId++,
+            owner: f.id,
+            x: clamp(opp.x, ARENA_MIN_X + 20, ARENA_MAX_X - 20),
+            y: clamp(opp.y, ARENA_MIN_Y + 12, ARENA_MAX_Y - 12),
+            radiusX: spec.clawRadiusX,
+            radiusY: spec.clawRadiusY,
+            timer: spec.warningLeadFrames,
+            maxTimer: spec.warningLeadFrames,
+            damage: spec.clawDamage,
+            color: '#f4b6c2',
+            kind: 'cat_claw',
+            noStun: true,
+          });
+        }
+      }
+    }
+    if (f.domainFrames === 0) {
+      f.weakenedFrames = spec.weakenedDurationFrames;
+      f.maxWeakenedFrames = spec.weakenedDurationFrames;
+      f.nextBasicComboIndex = 0;
+      f.basicComboResetTimer = 0;
+      pushEffect(
+        state,
+        'floatingText',
+        f.x,
+        f.y,
+        f.z + 140,
+        44,
+        '#fb7185',
+        '领域结束 · 失爪虚弱 15s!',
+      );
+    }
+  } else if (f.weakenedFrames > 0) {
+    f.weakenedFrames--;
+    if (f.weakenedFrames === 0) {
+      pushEffect(
+        state,
+        'floatingText',
+        f.x,
+        f.y,
+        f.z + 135,
+        36,
+        '#bae6fd',
+        '猫爪回归!',
+      );
+    }
+  }
+
+  // PVE Boss 破防虚弱期倒计时（结束后恢复满韧性）
+  if (f.isBoss && f.staggerFrames > 0) {
+    f.staggerFrames--;
+    if (f.staggerFrames === 0) {
+      f.toughness = f.maxToughness;
+      pushEffect(state, 'floatingText', f.x, f.y, f.z + 135, 32, '#94a3b8', '韧性恢复');
+    }
+  }
+
+  if (f.comboTimer > 0) {
+    f.comboTimer--;
+    if (f.comboTimer === 0) f.comboCount = 0;
+  }
+  if (f.state !== 'attack' && f.basicComboResetTimer > 0) {
+    f.basicComboResetTimer--;
+    if (f.basicComboResetTimer === 0) {
+      f.nextBasicComboIndex = 0;
+    }
+  }
+
+  if (f.state === 'idle' || f.state === 'move' || f.state === 'attack' || f.state === 'guard') {
+    f.protection = Math.max(0, f.protection - PROTECTION_DECAY_PER_FRAME);
+  }
+
+  // Buff / Debuff 持续时间递减与 DoT 结算
+  if (state.winner === null && f.state !== 'ko') {
+    const dotDmg = tickFighterBuffs(f);
+    if (dotDmg > 0) {
+      f.hp = Math.max(0, f.hp - dotDmg);
+      pushEffect(state, 'floatingText', f.x, f.y, f.z + 108, 24, '#fb923c', `-${dotDmg}`);
+      if (f.hp <= 0) {
+        enterState(f, 'ko');
+        state.winner = f.id === 0 ? 1 : 0;
+        return;
+      }
+    }
+  }
+
+  // 闪避 / 受击替身触发检测（上升沿）：受击/浮空/倒地优先交“替身脱身”，其余态触发自由闪避
+  if (input.dash && !prevInput.dash && state.winner === null) {
+    if (!tryTriggerSubstitution(state, f, input)) {
+      tryStartDash(state, f, input);
+    }
+  }
+
+  // 主动跳跃触发检测（上升沿）
+  if (input.jump && !prevInput.jump && state.winner === null) {
+    tryStartJump(state, f, input);
+  }
+
+  // 格挡进入检测：在 idle / move 状态按下格挡即可举盾（即使正在瞬步中也可举盾 -> 冲上去格挡！）
+  const canGuard =
+    state.winner === null &&
+    f.guardCooldownFrames === 0 &&
+    f.guardGauge > 0 &&
+    (f.state === 'idle' || f.state === 'move');
+  if (canGuard && input.guard) {
+    enterState(f, 'guard');
+    f.guardHoldFrames = 0;
+  }
+
+  // 记录输入缓冲
+  const edge = extractEdgeAction(input, prevInput);
+  if (edge && state.winner === null) {
+    f.bufferedAction = edge;
+    f.bufferTimer = INPUT_BUFFER_FRAMES;
+  } else if (f.bufferTimer > 0) {
+    f.bufferTimer--;
+    if (f.bufferTimer === 0) f.bufferedAction = null;
+  }
+
+  // 消费输入缓冲（支持完挡跳段、普攻连段、受击强放技能）
+  if (state.winner === null) {
+    consumeBufferedAction(state, f, input);
+  }
+
+  f.stateFrame++;
+
+  // 状态主逻辑
+  switch (f.state) {
+    case 'idle':
+    case 'move': {
+      if (state.winner !== null) {
+        f.vx *= GROUND_FRICTION;
+        f.vy *= GROUND_FRICTION;
+        f.state = 'idle';
+        break;
+      }
+      if (f.dashFrames > 0) {
+        f.state = 'move';
+        f.vx = f.dashVx;
+        f.vy = f.dashVy;
+      } else if (input.moveX !== 0 || input.moveY !== 0) {
+        const speedMult = aggregateBuffStats(f).moveSpeedMult * f.pveMoveSpeedMult;
+        f.state = 'move';
+        f.vx = input.moveX * MOVE_SPEED_X * speedMult;
+        f.vy = input.moveY * MOVE_SPEED_Y * speedMult;
+        if (input.moveX !== 0) {
+          f.facing = input.moveX;
+        }
+      } else {
+        f.state = 'idle';
+        f.vx *= GROUND_FRICTION;
+        f.vy *= GROUND_FRICTION;
+        if (Math.abs(f.vx) < 0.1) f.vx = 0;
+        if (Math.abs(f.vy) < 0.1) f.vy = 0;
+      }
+      break;
+    }
+
+    case 'jump': {
+      if (state.winner !== null) {
+        f.vx *= AIR_FRICTION;
+        f.vy *= AIR_FRICTION;
+      } else if (f.dashFrames > 0) {
+        // 空中闪避：高速水平/纵深位移 + 极缓下落
+        f.vx = f.dashVx;
+        f.vy = f.dashVy;
+      } else {
+        const speedMult = aggregateBuffStats(f).moveSpeedMult * f.pveMoveSpeedMult;
+        if (input.moveX !== 0) {
+          f.vx = input.moveX * AIR_MOVE_SPEED_X * speedMult;
+          f.facing = input.moveX;
+        } else {
+          f.vx *= 0.88;
+          if (Math.abs(f.vx) < 0.1) f.vx = 0;
+        }
+        if (input.moveY !== 0) {
+          f.vy = input.moveY * AIR_MOVE_SPEED_Y * speedMult;
+        } else {
+          f.vy *= 0.85;
+          if (Math.abs(f.vy) < 0.1) f.vy = 0;
+        }
+      }
+
+      const airG = f.dashFrames > 0 ? GRAVITY * 0.16 : GRAVITY;
+      f.vz -= airG;
+      f.z += f.vz;
+      if (f.z <= 0) {
+        f.z = 0;
+        f.vz = 0;
+        f.airDashUsed = false;
+        f.airAttackUsed = false;
+        enterState(f, 'idle');
+      }
+      break;
+    }
+
+    case 'guard': {
+      f.guardHoldFrames++;
+      // 瞬步与格挡可同时进行：若正在瞬步，保持瞬步位移冲上去格挡！
+      if (f.dashFrames > 0) {
+        f.vx = f.dashVx;
+        f.vy = f.dashVy;
+      } else {
+        f.vx *= GROUND_FRICTION;
+        f.vy *= GROUND_FRICTION;
+        if (Math.abs(f.vx) < 0.1) f.vx = 0;
+        if (Math.abs(f.vy) < 0.1) f.vy = 0;
+      }
+
+      // 松开格挡键、达到单次格挡上限时间或对局结束时收盾
+      if (
+        !input.guard ||
+        f.guardHoldFrames >= GUARD_MAX_HOLD_FRAMES ||
+        state.winner !== null
+      ) {
+        enterState(f, 'idle');
+      }
+      break;
+    }
+
+    case 'guardBreak': {
+      f.vx *= GROUND_FRICTION;
+      f.vy *= GROUND_FRICTION;
+      f.stunFrames--;
+      if (f.stunFrames <= 0) {
+        enterState(f, 'idle');
+      }
+      break;
+    }
+
+    case 'attack': {
+      const move = f.currentSkill ? getFighterMove(f, f.currentSkill) : null;
+      if (!move) {
+        enterState(f, 'idle');
+        break;
+      }
+
+      // 按住引导型招式（如北笙 2A 奶束）：超过最小帧数后，松开普攻键立刻结束引导
+      if (move.holdChannel) {
+        if (
+          f.stateFrame >= move.holdChannel.minFrames &&
+          (!input.attack || f.stateFrame >= move.holdChannel.maxFrames)
+        ) {
+          enterState(f, 'idle');
+          break;
+        }
+      }
+
+      if (
+        move.dashStart !== undefined &&
+        move.dashEnd !== undefined &&
+        move.dashSpeedX !== undefined &&
+        f.stateFrame >= move.dashStart &&
+        f.stateFrame <= move.dashEnd
+      ) {
+        f.vx = f.facing * move.dashSpeedX;
+      } else {
+        f.vx *= 0.72;
+      }
+      f.vy = 0;
+
+      // 若角色在空中释放了空中普攻或技能，带轻盈滞空感缓慢下落；空 A 落地后干净无缝收招
+      if (f.z > 0) {
+        const floatG = f.currentSkill === 'airAtk' ? AIR_ATTACK_FLOAT_GRAVITY : GRAVITY * 0.45;
+        f.vz -= floatG;
+        f.z = Math.max(0, f.z + f.vz);
+        if (f.z === 0) {
+          f.vz = 0;
+          f.airDashUsed = false;
+          f.airAttackUsed = false;
+          if (f.currentSkill === 'airAtk') {
+            enterState(f, 'idle');
+            break;
+          }
+        }
+      }
+
+      // 化声穿身绕后技（如恬溪 2 技能：飞向敌人并穿过敌人身后显形）
+      if (
+        move.phaseThrough &&
+        f.stateFrame === move.phaseThrough.triggerFrame
+      ) {
+        const opponent = state.fighters[f.id === 0 ? 1 : 0];
+        pushEffect(state, 'phaseTrail', f.x, f.y, f.z + 65, 16, '#c4b5fd');
+        const dirToEnemy: Facing = opponent.x >= f.x ? 1 : -1;
+        const targetX = clamp(
+          opponent.x + dirToEnemy * move.phaseThrough.behindOffsetX,
+          ARENA_MIN_X,
+          ARENA_MAX_X,
+        );
+        f.x = targetX;
+        f.y = opponent.y;
+        f.z = 0;
+        f.vz = 0;
+        f.facing = opponent.x >= f.x ? 1 : -1;
+        pushEffect(state, 'phaseTrail', f.x, f.y, 65, 16, '#e9d5ff');
+      }
+
+      // 召唤物生成（如恬溪 1 技能：两只小恬溪从天而降，同屏上限 2 只，重复释放刷新）
+      if (
+        move.summonSpec &&
+        !f.projectileSpawned &&
+        f.stateFrame >= move.summonSpec.spawnFrame
+      ) {
+        f.projectileSpawned = true;
+        const spec = move.summonSpec;
+        // 清理该角色旧召唤物，保证场上最多同时存在 1 组
+        state.summons = state.summons.filter((s) => s.owner !== f.id);
+        const offsets = [
+          { dx: f.facing * 56, dy: -36 },
+          { dx: -f.facing * 42, dy: 34 },
+        ];
+        for (let i = 0; i < spec.count; i++) {
+          const off = offsets[i % offsets.length];
+          state.summons.push({
+            id: state.nextEntityId++,
+            owner: f.id,
+            kind: 'mini_tianxi',
+            x: clamp(f.x + off.dx, ARENA_MIN_X, ARENA_MAX_X),
+            y: clamp(f.y + off.dy, ARENA_MIN_Y, ARENA_MAX_Y),
+            z: 220 + i * 35, // 从天而降！
+            facing: f.facing,
+            life: spec.durationFrames,
+            maxLife: spec.durationFrames,
+            fireCooldown: 20 + i * 16,
+            fireInterval: spec.fireIntervalFrames,
+            damage: spec.damage,
+            rangeX: spec.rangeX,
+          });
+        }
+        pushEffect(state, 'floatingText', f.x, f.y, f.z + 130, 30, '#c4b5fd', '双声降临!');
+      }
+
+      // 抓取连砸 3 段结算（如泷泽辰 3 技能：按 slamFrames 依次抬起并砸地 3 × 90，最后松开击飞）
+      if (move.grabSlam && f.grabbedTargetId !== null) {
+        const grab = move.grabSlam;
+        const target = state.fighters[f.grabbedTargetId];
+        if (target.state === 'ko') {
+          f.grabbedTargetId = null;
+        } else {
+          const holdX = clamp(f.x + f.facing * grab.holdOffsetX, ARENA_MIN_X, ARENA_MAX_X);
+          target.x = holdX;
+          target.y = f.y;
+          target.vx = 0;
+          target.vy = 0;
+          target.vz = 0;
+          target.stunFrames = Math.max(target.stunFrames, 14);
+
+          const nextSlamFrame = grab.slamFrames[f.grabSlamCount];
+          if (nextSlamFrame !== undefined) {
+            const framesToSlam = nextSlamFrame - f.stateFrame;
+            if (framesToSlam > 0 && framesToSlam <= 9) {
+              // 砸地前将目标高高抓起，再猛砸回地面
+              target.z = Math.round(Math.sin((framesToSlam / 9) * Math.PI) * 58);
+            } else {
+              target.z = 0;
+            }
+
+            if (f.stateFrame === nextSlamFrame) {
+              f.grabSlamCount++;
+              target.z = 0;
+              const pvePlayerBoost =
+                state.matchRule === 'pve' && f.id === 0 ? 1.25 * f.pveAtkMult : 1;
+              const bossStaggerMult =
+                target.isBoss && target.staggerFrames > 0 ? 1.5 : 1;
+              const slamDmg = Math.max(
+                1,
+                Math.round(grab.slamDamage * pvePlayerBoost * bossStaggerMult),
+              );
+              target.hp = Math.max(0, target.hp - slamDmg);
+              f.comboCount += 1;
+              f.comboTimer = COMBO_DISPLAY_FRAMES;
+              state.hitstopFrames = Math.max(state.hitstopFrames, 6);
+              state.screenShake = Math.max(state.screenShake, grab.slamShake ?? 12);
+              pushEffect(state, 'catClawStrike', target.x, target.y, 18, 18, '#f4b6c2', undefined, f.facing);
+              pushEffect(state, 'hitSpark', target.x, target.y, 35, 12, '#fde047');
+              pushEffect(
+                state,
+                'floatingText',
+                target.x,
+                target.y,
+                target.z + 128,
+                32,
+                '#fb7185',
+                `重砸${f.grabSlamCount} -${slamDmg}`,
+              );
+
+              if (target.hp <= 0) {
+                target.vx = f.facing * 10;
+                target.vz = 12;
+                target.stunFrames = 999;
+                enterState(target, 'ko');
+                state.winner = f.id;
+                state.hitstopFrames = 16;
+                state.screenShake = 14;
+                f.grabbedTargetId = null;
+              } else if (f.grabSlamCount >= grab.slamFrames.length) {
+                // 第 3 段砸完后松开目标并击飞
+                f.grabbedTargetId = null;
+                target.facing = (f.facing * -1) as Facing;
+                target.vx = f.facing * grab.releaseKnockbackX;
+                target.vz = grab.releaseLaunchZ;
+                target.stunFrames = 26;
+                enterState(target, 'launched');
+              }
+            }
+          }
+        }
+      }
+
+      if (
+        move.projectile &&
+        !f.projectileSpawned &&
+        f.stateFrame >= move.projectile.spawnFrame
+      ) {
+        f.projectileSpawned = true;
+        const spec = move.projectile;
+        const isMiyaShot = f.currentSkill === 'skill3' && f.lastSkill3WasShot;
+        state.projectiles.push({
+          id: state.nextEntityId++,
+          owner: f.id,
+          skillId: move.id,
+          x: f.x + f.facing * spec.offsetX,
+          y: f.y,
+          z: f.z + spec.offsetZ,
+          vx: f.facing * spec.speedX,
+          facing: f.facing,
+          width: spec.width,
+          height: spec.height,
+          depthY: spec.depthY,
+          life: spec.lifeFrames,
+          maxLife: spec.lifeFrames,
+          hitDone: false,
+          color: spec.color,
+          coreColor: spec.coreColor,
+          visual: isMiyaShot ? 'm45a1_bullet' : undefined,
+          damageOverride: move.projectileDamageOverride,
+          moveOverride: isMiyaShot ? move : undefined,
+        });
+      }
+
+      if (f.stateFrame >= move.totalFrames) {
+        enterState(f, f.z > 1 ? 'jump' : 'idle');
+      }
+      break;
+    }
+
+    case 'hitstun': {
+      f.vx *= GROUND_FRICTION;
+      f.vy *= GROUND_FRICTION;
+      f.stunFrames--;
+      if (f.stunFrames <= 0) {
+        enterState(f, 'idle');
+      }
+      break;
+    }
+
+    case 'launched': {
+      f.vx *= AIR_FRICTION;
+      const g = f.yellowProtected ? PROTECTED_GRAVITY : GRAVITY;
+      f.vz -= g;
+      f.z += f.vz;
+
+      if (f.z <= 0) {
+        f.z = 0;
+        if (Math.abs(f.vz) > 6 && !f.yellowProtected) {
+          f.vz = Math.abs(f.vz) * 0.32;
+          f.vx *= 0.6;
+        } else {
+          f.vz = 0;
+          f.vx *= 0.4;
+          enterState(f, 'knockdown');
+          if (f.yellowProtected) {
+            f.invincibleFrames = Math.max(
+              f.invincibleFrames,
+              KNOCKDOWN_FRAMES + WAKEUP_INVINCIBLE_FRAMES,
+            );
+          }
+        }
+      }
+      break;
+    }
+
+    case 'knockdown': {
+      f.vx *= 0.78;
+      if (f.stateFrame >= KNOCKDOWN_FRAMES) {
+        f.invincibleFrames = Math.max(f.invincibleFrames, WAKEUP_INVINCIBLE_FRAMES);
+        f.yellowProtected = false;
+        f.protection = 0;
+        enterState(f, 'wakeup');
+      }
+      break;
+    }
+
+    case 'wakeup': {
+      f.vx *= 0.75;
+      if (f.stateFrame >= WAKEUP_FRAMES) {
+        enterState(f, 'idle');
+      }
+      break;
+    }
+
+    case 'ko': {
+      f.vx *= AIR_FRICTION;
+      if (f.z > 0 || f.vz > 0) {
+        f.vz -= GRAVITY;
+        f.z += f.vz;
+        if (f.z <= 0) {
+          f.z = 0;
+          f.vz = 0;
+          f.vx *= 0.5;
+        }
+      } else {
+        f.vx *= GROUND_FRICTION;
+      }
+      break;
+    }
+  }
+
+  // 瞬步帧递减与残影生成
+  if (f.dashFrames > 0) {
+    if (f.dashFrames % 3 === 0) {
+      pushEffect(
+        state,
+        'dashAfterimage',
+        f.x,
+        f.y,
+        f.z,
+        10,
+        f.state === 'guard' ? '#38bdf8' : f.config.accentColor,
+        undefined,
+        f.facing,
+      );
+    }
+    f.dashFrames--;
+  }
+
+  // 位置积分与场地边界限制
+  f.x = clamp(f.x + f.vx, ARENA_MIN_X, ARENA_MAX_X);
+  f.y = clamp(f.y + f.vy, ARENA_MIN_Y, ARENA_MAX_Y);
+  if (f.z < 0) f.z = 0;
+}
+
+function resolveCombatHits(state: GameState): void {
+  const [f0, f1] = state.fighters;
+  const pairs: [Fighter, Fighter][] = [
+    [f0, f1],
+    [f1, f0],
+  ];
+
+  for (const [attacker, defender] of pairs) {
+    if (attacker.state !== 'attack' || !attacker.currentSkill) {
+      continue;
+    }
+    const move = getFighterMove(attacker, attacker.currentSkill);
+    const repeatInterval = move.holdChannel?.hitIntervalFrames ?? move.multiHitInterval;
+    const canCheckPrimary = repeatInterval
+      ? attacker.stateFrame - attacker.skillLastHitFrame >= repeatInterval
+      : !attacker.skillHitDone;
+
+    // 二段追加判定（如泷泽辰 1 技能：冲刺 45 之后在 activeStart..activeEnd 触发下砸 80）
+    if (
+      move.secondHit &&
+      !attacker.secondHitDone &&
+      attacker.stateFrame >= move.secondHit.activeStart &&
+      attacker.stateFrame <= move.secondHit.activeEnd
+    ) {
+      const sh = move.secondHit;
+      const shX =
+        attacker.facing === 1
+          ? attacker.x + sh.hitboxOffsetX
+          : attacker.x - sh.hitboxOffsetX - sh.hitboxW;
+      const shBox = {
+        x: shX,
+        w: sh.hitboxW,
+        z: attacker.z + sh.hitboxOffsetZ,
+        h: sh.hitboxH,
+        y: attacker.y,
+        depthY: sh.depthY,
+      };
+      const hurtbox = getFighterHurtbox(defender);
+      if (attacker.stateFrame === sh.activeStart) {
+        const fxKind =
+          sh.effectKind ?? (attacker.config.visualStyle === 'chen' ? 'catClawStrike' : undefined);
+        if (fxKind) {
+          pushEffect(
+            state,
+            fxKind,
+            attacker.x + attacker.facing * (sh.hitboxOffsetX + sh.hitboxW * 0.5),
+            attacker.y,
+            fxKind === 'catClawStrike' ? 16 : 52,
+            16,
+            sh.effectColor ?? '#f4b6c2',
+            undefined,
+            attacker.facing,
+          );
+        }
+      }
+      if (boxesOverlap3D(shBox, hurtbox)) {
+        const shMove: SkillMove = {
+          ...move,
+          damage: sh.damage,
+          knockbackX: sh.knockbackX,
+          launchZ: sh.launchZ,
+          hitstun: sh.hitstun,
+          hitstop: sh.hitstop,
+          shake: sh.shake ?? move.shake,
+          flatEnergyGain: sh.flatEnergyGain !== undefined ? sh.flatEnergyGain : move.flatEnergyGain,
+          protectionGain: sh.protectionGain !== undefined ? sh.protectionGain : move.protectionGain,
+          noStun: sh.noStun !== undefined ? sh.noStun : move.noStun,
+        };
+        const hitX =
+          (Math.max(shBox.x, hurtbox.x) + Math.min(shBox.x + shBox.w, hurtbox.x + hurtbox.w)) / 2;
+        const hitZ =
+          (Math.max(shBox.z, hurtbox.z) + Math.min(shBox.z + shBox.h, hurtbox.z + hurtbox.h)) / 2;
+        const hit = applyHit(state, attacker, defender, shMove, hitX, defender.y, hitZ, attacker.x);
+        if (hit) {
+          attacker.secondHitDone = true;
+        }
+      }
+    }
+
+    if (!canCheckPrimary) {
+      continue;
+    }
+
+    // 远程定位攻击（如恬溪 2A 地涌音波 / 3A 天降声波 / 4A 空中音波炸弹）
+    if (move.targetFootTrack) {
+      if (attacker.stateFrame >= move.activeStart && attacker.stateFrame <= move.activeEnd) {
+        const track = move.targetFootTrack;
+        const fxKind = track.effectKind ?? 'sonicPillar';
+        const dx = (defender.x - attacker.x) * attacker.facing;
+        const dy = Math.abs(defender.y - attacker.y);
+        if (
+          dx >= -24 &&
+          dx <= track.maxRangeX &&
+          dy <= track.maxRangeY
+        ) {
+          const hit = applyHit(
+            state,
+            attacker,
+            defender,
+            move,
+            defender.x,
+            defender.y,
+            defender.z + 40,
+            attacker.x,
+          );
+          if (!attacker.projectileSpawned && (hit || attacker.stateFrame === move.activeStart)) {
+            attacker.projectileSpawned = true;
+            pushEffect(
+              state,
+              fxKind,
+              defender.x,
+              defender.y,
+              fxKind === 'sonicBomb' ? Math.max(76, defender.z + 64) : 0,
+              fxKind === 'sonicBomb' ? 18 : 16,
+              '#c4b5fd',
+            );
+          }
+          if (hit) {
+            attacker.skillHitDone = true;
+            attacker.skillLastHitFrame = attacker.stateFrame;
+          }
+        } else if (
+          !attacker.projectileSpawned &&
+          attacker.stateFrame === move.activeStart &&
+          track.fallbackOffsetX !== undefined
+        ) {
+          attacker.projectileSpawned = true;
+          // 未在范围内时也在前方远程点位生成视觉特效，避免空放无画面
+          const fxX = clamp(
+            attacker.x + attacker.facing * track.fallbackOffsetX,
+            ARENA_MIN_X,
+            ARENA_MAX_X,
+          );
+          pushEffect(
+            state,
+            fxKind,
+            fxX,
+            attacker.y,
+            fxKind === 'sonicBomb' ? 86 : 0,
+            fxKind === 'sonicBomb' ? 18 : 16,
+            '#c4b5fd',
+          );
+        }
+      }
+      continue;
+    }
+
+    const hitbox = getActiveHitbox(attacker);
+    if (!hitbox) continue;
+    const hurtbox = getFighterHurtbox(defender);
+
+    if (boxesOverlap3D(hitbox, hurtbox)) {
+      const hitX =
+        (Math.max(hitbox.x, hurtbox.x) + Math.min(hitbox.x + hitbox.w, hurtbox.x + hurtbox.w)) / 2;
+      const hitZ =
+        (Math.max(hitbox.z, hurtbox.z) + Math.min(hitbox.z + hitbox.h, hurtbox.z + hurtbox.h)) / 2;
+      const hit = applyHit(state, attacker, defender, move, hitX, defender.y, hitZ, attacker.x);
+      if (hit) {
+        attacker.skillHitDone = true;
+        attacker.skillLastHitFrame = attacker.stateFrame;
+      }
+    }
+  }
+
+  // 召唤物步进（如两只小恬溪从天而降悬浮 + 高频短距无僵直音波）
+  for (let i = state.summons.length - 1; i >= 0; i--) {
+    const s = state.summons[i];
+    s.life--;
+    if (s.life <= 0) {
+      state.summons.splice(i, 1);
+      continue;
+    }
+
+    // 从天而降至悬浮高度 z=68
+    if (s.z > 68) {
+      s.z = Math.max(68, s.z - 9);
+    }
+
+    const enemy = state.fighters[s.owner === 0 ? 1 : 0];
+    s.facing = enemy.x >= s.x ? 1 : -1;
+
+    s.fireCooldown--;
+    if (s.fireCooldown <= 0 && s.z <= 72) {
+      s.fireCooldown = s.fireInterval;
+      state.projectiles.push({
+        id: state.nextEntityId++,
+        owner: s.owner,
+        skillId: 'skill1', // 复用 skill1 的低伤/noStun/0回能属性
+        x: s.x + s.facing * 20,
+        y: s.y,
+        z: s.z,
+        vx: s.facing * 10.5,
+        facing: s.facing,
+        width: 34,
+        height: 28,
+        depthY: 36,
+        life: Math.round(s.rangeX / 10.5),
+        maxLife: Math.round(s.rangeX / 10.5),
+        hitDone: false,
+        color: '#c4b5fd',
+        coreColor: '#ffffff',
+      });
+    }
+  }
+
+  for (let i = state.projectiles.length - 1; i >= 0; i--) {
+    const p = state.projectiles[i];
+    p.x += p.vx;
+    if (p.vy) p.y += p.vy;
+    p.life--;
+
+    const attacker = state.fighters[p.owner];
+    const defender = state.fighters[p.owner === 0 ? 1 : 0];
+    const pBox = getProjectileHitbox(p);
+    const hurtbox = getFighterHurtbox(defender);
+
+    // PVE 擦弹机制：玩家瞬步无敌期间穿过弹幕，触发擦弹回能 +0.5！
+    if (
+      p.isDanmaku &&
+      !p.grazed &&
+      !p.hitDone &&
+      defender.dashFrames > 0 &&
+      defender.invincibleFrames > 0 &&
+      Math.abs(p.x - defender.x) < 52 &&
+      Math.abs(p.y - defender.y) < 38
+    ) {
+      p.grazed = true;
+      defender.energy = roundEnergy(Math.min(defender.maxEnergy, defender.energy + 0.5));
+      if (defender.pveEnhancedAction) {
+        defender.counter3AWindowFrames = 45;
+      }
+      pushEffect(
+        state,
+        'floatingText',
+        defender.x,
+        defender.y,
+        defender.z + 132,
+        24,
+        '#fde047',
+        defender.pveEnhancedAction ? '闪避反击 +0.5能 →3A' : '擦弹 +0.5能!',
+      );
+    }
+
+    if (!p.hitDone && boxesOverlap3D(pBox, hurtbox)) {
+      const baseMove = p.moveOverride ?? getFighterMove(attacker, p.skillId);
+      const move: SkillMove = p.isDanmaku
+        ? {
+            ...baseMove,
+            damage: p.damageOverride ?? 22,
+            knockbackX: 2.5,
+            launchZ: 0,
+            hitstun: 0,
+            noStun: true,
+            hitstop: 0,
+            protectionGain: 0,
+            energyGainMultiplier: 0,
+            flatEnergyGain: 0,
+            shake: 2,
+          }
+        : p.damageOverride !== undefined
+          ? { ...baseMove, damage: p.damageOverride }
+          : baseMove;
+
+      const wasPerfectGuard =
+        defender.state === 'guard' && defender.guardHoldFrames <= PERFECT_GUARD_FRAMES;
+      const hit = applyHit(state, attacker, defender, move, p.x, defender.y, p.z, p.x - p.vx);
+      if (hit) {
+        if (p.isDanmaku && wasPerfectGuard) {
+          defender.energy = roundEnergy(Math.min(defender.maxEnergy, defender.energy + 0.5));
+          pushEffect(
+            state,
+            'floatingText',
+            defender.x,
+            defender.y,
+            defender.z + 148,
+            26,
+            '#38bdf8',
+            '清弹 +0.5能',
+          );
+        }
+        p.hitDone = true;
+        p.life = 0;
+      }
+    }
+
+    if (
+      p.life <= 0 ||
+      p.x < -120 ||
+      p.x > 1400 ||
+      p.y < ARENA_MIN_Y - 120 ||
+      p.y > ARENA_MAX_Y + 120
+    ) {
+      state.projectiles.splice(i, 1);
+    }
+  }
+
+  // 地面预警轰炸 / 领域猫爪落击结算
+  for (let i = state.warningZones.length - 1; i >= 0; i--) {
+    const wz = state.warningZones[i];
+    wz.timer--;
+    if (wz.timer <= 0) {
+      const attacker = state.fighters[wz.owner];
+      const defender = state.fighters[wz.owner === 0 ? 1 : 0];
+      const isCatClaw = wz.kind === 'cat_claw';
+      pushEffect(
+        state,
+        isCatClaw ? 'catClawStrike' : 'sonicBomb',
+        wz.x,
+        wz.y,
+        isCatClaw ? 24 : 48,
+        isCatClaw ? 22 : 20,
+        wz.color,
+        undefined,
+        attacker.facing,
+      );
+      state.screenShake = Math.max(state.screenShake, isCatClaw ? 6 : 5);
+      const normX = (defender.x - wz.x) / wz.radiusX;
+      const normY = (defender.y - wz.y) / wz.radiusY;
+      if (normX * normX + normY * normY <= 1.05 && defender.z < (isCatClaw ? 105 : 75)) {
+        const blastMove: SkillMove = {
+          ...getFighterMove(attacker, 'atk1'),
+          damage: wz.damage,
+          knockbackX: wz.noStun ? 2.5 : 5.0,
+          launchZ: 0,
+          hitstun: wz.noStun ? 0 : 8,
+          noStun: Boolean(wz.noStun),
+          hitstop: wz.noStun ? 2 : 2,
+          protectionGain: 0,
+          energyGainMultiplier: 0,
+          flatEnergyGain: 0,
+          canHitGround: true,
+          shake: isCatClaw ? 5 : 4,
+        };
+        applyHit(state, attacker, defender, blastMove, wz.x, wz.y, 40, wz.x);
+      }
+      state.warningZones.splice(i, 1);
+    }
+  }
+}
+
+function resolveFighterPushbox(state: GameState): void {
+  const [f0, f1] = state.fighters;
+  if (f0.state === 'ko' || f1.state === 'ko') return;
+  // 任意一方在闪避或抓投演出时完全无视贴脸碰撞，实现丝滑穿身绕后
+  if (
+    f0.dashFrames > 0 ||
+    f1.dashFrames > 0 ||
+    f0.grabbedTargetId !== null ||
+    f1.grabbedTargetId !== null
+  ) {
+    return;
+  }
+  if (Math.abs(f0.y - f1.y) > 22 || Math.abs(f0.z - f1.z) > 48) return;
+
+  const minSep = PUSHBOX_MIN_SEP;
+  const dx = f1.x - f0.x;
+  const absX = Math.abs(dx);
+  if (absX >= minSep) return;
+
+  const overlap = minSep - absX;
+  const dir = dx === 0 ? (f0.id < f1.id ? 1 : -1) : dx > 0 ? 1 : -1;
+  const softHalf = overlap * PUSHBOX_SOFT_FACTOR * 0.5;
+  f0.x = clamp(f0.x - dir * softHalf, ARENA_MIN_X, ARENA_MAX_X);
+  f1.x = clamp(f1.x + dir * softHalf, ARENA_MIN_X, ARENA_MAX_X);
+}
+
+export function stepGame(
+  state: GameState,
+  input0: InputFrame,
+  input1: InputFrame,
+): void {
+  state.frame++;
+
+  if (state.screenShake > 0) {
+    state.screenShake = Math.max(0, state.screenShake - 0.9);
+  }
+
+  for (let i = state.effects.length - 1; i >= 0; i--) {
+    state.effects[i].life--;
+    if (state.effects[i].life <= 0) {
+      state.effects.splice(i, 1);
+    }
+  }
+
+  if (state.hitstopFrames > 0) {
+    state.hitstopFrames--;
+    state.prevInputs[0] = { ...input0 };
+    state.prevInputs[1] = { ...input1 };
+    return;
+  }
+
+  if (state.winner === null) {
+    state.elapsedFrames++;
+    // 仅 PVP 保留 99 秒超时判血；PVE 不限时长，改为记录通关耗时
+    if (state.matchRule === 'pvp' && state.roundTimerFrames > 0) {
+      state.roundTimerFrames--;
+      if (state.roundTimerFrames === 0) {
+        const [f0, f1] = state.fighters;
+        if (f0.hp > f1.hp) state.winner = 0;
+        else if (f1.hp > f0.hp) state.winner = 1;
+        else state.winner = 'draw';
+      }
+    }
+  }
+
+  updateFighter(state, state.fighters[0], input0, state.prevInputs[0]);
+  updateFighter(state, state.fighters[1], input1, state.prevInputs[1]);
+  resolveFighterPushbox(state);
+
+  if (state.winner === null) {
+    stepBossDanmaku(state, state.fighters[1], state.fighters[0]);
+    resolveCombatHits(state);
+  }
+
+  state.prevInputs[0] = { ...input0 };
+  state.prevInputs[1] = { ...input1 };
+}
