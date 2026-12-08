@@ -416,11 +416,13 @@ function enhanceMiyaPose(p: RigPose, f: Fighter, state: GameState): RigPose {
       }
     } else if (f.currentSkill === 'skill3') {
       if (f.lastSkill3WasShot) {
-        // M45A1 点射后坐力回弹：前 5 帧肩部后坐、枪口微跳、头部轻微反向跟随
-        const kick = Math.max(0, 1 - sf / 6);
+        // M45A1 点射：保证正反手枪口高度一致；开枪帧(sf=3)平举对准 (50,-96)，随后后坐力回弹
+        q.bodyLean = p.bodyLean * 1.1;
+        q.frontShoulder = p.frontShoulder;
+        const kick = sf >= 3 ? Math.max(0, 1 - (sf - 3) / 6) : 0;
         q.rootX -= kick * 3.5;
-        q.bodyLean -= kick * 7 * DEG;
-        q.headTilt += kick * 6 * DEG;
+        q.bodyLean -= kick * 6 * DEG;
+        q.headTilt += kick * 5 * DEG;
         q.frontKnee += kick * 4 * DEG;
       } else {
         // 22 帧上膛：拉套筒瞬间肩背紧收
@@ -859,21 +861,22 @@ function computePoseRaw(f: Fighter, state: GameState): RigPose {
         }
         if (f.currentSkill === 'skill3') {
           if (f.lastSkill3WasShot) {
-            // M45A1 单发点射：前臂平举战术射击 + 后坐力上跳回弹
-            const recoil = Math.max(0, 1 - sf / 7);
+            // M45A1 单发点射：前 3 帧稳定举枪瞄准(枪口精准位于 50, -96)，第 3 帧开火后产生后坐力上跳回弹
+            const recoil = sf >= 3 ? Math.max(0, 1 - (sf - 3) / 7) : 0;
+            const aimT = sf < 3 ? easeOutCubic(sf / 3) : 1;
             return {
               ...base,
-              rootX: -recoil * 5,
-              bodyLean: (-2 - recoil * 6) * DEG,
+              rootX: -recoil * 4,
+              bodyLean: lerp(2 * DEG, -2 * DEG, aimT) - recoil * 4 * DEG,
               frontHip: (16 + recoil * 4) * DEG,
               backHip: (-16 - recoil * 4) * DEG,
-              frontShoulder: (90 - recoil * 16) * DEG,
-              frontElbow: (4 + recoil * 10) * DEG,
+              frontShoulder: lerp(68 * DEG, 80 * DEG, aimT) - recoil * 10 * DEG,
+              frontElbow: lerp(24 * DEG, 10 * DEG, aimT) + recoil * 8 * DEG,
               backShoulder: (-18 - recoil * 10) * DEG,
               backElbow: (34 + recoil * 12) * DEG,
               daggerVisible: false,
               pistolVisible: true,
-              pistolAngleOffset: -recoil * 22 * DEG,
+              pistolAngleOffset: -recoil * 18 * DEG,
               expression: 'focused',
             };
           }
@@ -1743,7 +1746,7 @@ function computePoseRaw(f: Fighter, state: GameState): RigPose {
           };
         }
         case 'atk1': {
-          // 1A：轻盈前推奶瓶发射奶泡
+          // 1A：轻盈前推奶瓶发射奶泡（奶嘴尖端对齐发射点 x=66, z=98）
           const thrust = sf >= 5 && sf <= 12 ? 1 : sf < 5 ? sf / 5 : Math.max(0, 1 - (sf - 12) / 6);
           return {
             ...base,
@@ -1751,11 +1754,11 @@ function computePoseRaw(f: Fighter, state: GameState): RigPose {
             frontHip: (16 + thrust * 10) * DEG,
             frontKnee: 18 * DEG,
             backHip: (-14 - thrust * 8) * DEG,
-            frontShoulder: lerp(24 * DEG, 86 * DEG, thrust),
-            frontElbow: lerp(78 * DEG, 14 * DEG, thrust),
+            frontShoulder: lerp(24 * DEG, 74 * DEG, thrust),
+            frontElbow: lerp(78 * DEG, 18 * DEG, thrust),
             backShoulder: -24 * DEG,
             backElbow: 42 * DEG,
-            bottleAngleOffset: lerp(-35 * DEG, 0, thrust),
+            bottleAngleOffset: lerp(-35 * DEG, 12 * DEG, thrust),
             expression: 'focused',
           };
         }
@@ -4514,11 +4517,11 @@ function drawMiyaCombatVfx(
         ctx.stroke();
         ctx.restore();
       }
-    } else if (sf >= 2 && sf <= 6) {
-      // 点射枪口贴身实时导光瞬闪（与 renderer.ts 的 muzzleFlash 叠加出层次感）
-      const a = 1 - (sf - 2) / 5;
+    } else if (sf >= 3 && sf <= 7) {
+      // 点射枪口贴身实时导光瞬闪（对齐 M45A1 枪口锚点 x=50, y=-96）
+      const a = 1 - (sf - 3) / 5;
       ctx.save();
-      ctx.translate(44, -64);
+      ctx.translate(50, -96);
       ctx.globalCompositeOperation = 'lighter';
       const rad = ctx.createRadialGradient(4, 0, 1, 6, 0, 26 * a + 8);
       rad.addColorStop(0, `rgba(255, 255, 255, ${a.toFixed(3)})`);

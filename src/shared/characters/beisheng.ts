@@ -61,8 +61,8 @@ const BEISHENG_MOVES: Partial<Record<SkillId, SkillMove>> = {
     shake: 1,
     projectile: {
       spawnFrame: 7,
-      offsetX: 74,
-      offsetZ: 96,
+      offsetX: 66,
+      offsetZ: 98,
       speedX: 11.5,
       width: 34,
       height: 30,
@@ -196,8 +196,8 @@ const BEISHENG_MOVES: Partial<Record<SkillId, SkillMove>> = {
     shake: 6,
     projectile: {
       spawnFrame: 11,
-      offsetX: 62,
-      offsetZ: 96,
+      offsetX: 57,
+      offsetZ: 106,
       speedX: 13.0,
       width: 66,
       height: 54,
@@ -237,8 +237,8 @@ const BEISHENG_MOVES: Partial<Record<SkillId, SkillMove>> = {
     shake: 8,
     projectile: {
       spawnFrame: 8,
-      offsetX: 72,
-      offsetZ: 92,
+      offsetX: 54,
+      offsetZ: 82,
       speedX: 20.5,
       width: 72,
       height: 44,

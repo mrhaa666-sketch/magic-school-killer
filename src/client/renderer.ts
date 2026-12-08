@@ -562,7 +562,7 @@ function stepChenParticles(state: GameState): void {
       } else if (sf >= move.activeStart && sf <= move.activeEnd) {
         emitChenSwordSlash(
           f.x + dir * 32,
-          baseY - 66,
+          baseY - (isS2 ? 76 : 66),
           dir,
           -0.6,
           0.42,
@@ -908,7 +908,7 @@ function stepMiyaParticles(state: GameState): void {
     } else if (f.currentSkill === 'skill3') {
       if (f.lastSkill3WasShot) {
         if (sf === 3) {
-          emitMiyaGunShot(f.x + dir * 44, baseY - 64, dir);
+          emitMiyaGunShot(f.x + dir * 50, baseY - 96, dir);
           emitMiyaCloakWind(f.x, baseY - 48, -dir, false);
         }
       } else {

@@ -60,8 +60,8 @@ const TIANXI_NORMAL_MOVES: Partial<Record<SkillId, SkillMove>> = {
     canHitGround: false,
     projectile: {
       spawnFrame: 6,
-      offsetX: 40,
-      offsetZ: 74,
+      offsetX: 32,
+      offsetZ: 81,
       speedX: 13.0,
       width: 52,
       height: 48,

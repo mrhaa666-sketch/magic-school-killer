@@ -265,8 +265,8 @@ const CHEN_MOVES: Partial<Record<SkillId, SkillMove>> = {
     projectileDamageOverride: 55,
     projectile: {
       spawnFrame: 9,
-      offsetX: 58,
-      offsetZ: 44,
+      offsetX: 68,
+      offsetZ: 78,
       speedX: 15.5,
       width: 68,
       height: 74,

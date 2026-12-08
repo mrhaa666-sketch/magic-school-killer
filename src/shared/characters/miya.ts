@@ -566,8 +566,8 @@ export const MIYA_GUN_SHOT_MOVE: SkillMove = {
   shake: 4,
   projectile: {
     spawnFrame: 3,
-    offsetX: 46,
-    offsetZ: 64,
+    offsetX: 50,
+    offsetZ: 96,
     speedX: 23,
     width: 28,
     height: 12,

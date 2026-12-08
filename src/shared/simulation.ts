@@ -695,44 +695,30 @@ function startSkill(
       `音符化剑! 护盾${f.maxGuardGauge}`,
     );
   }
-  if (skillId === 'skill3') {
-    if (isGunShot) {
+  if (skillId === 'skill3' && !isGunShot) {
+    state.hitstopFrames = Math.max(state.hitstopFrames, 10);
+    state.screenShake = Math.max(state.screenShake, 10);
+    pushEffect(
+      state,
+      'skill3Flash',
+      f.x,
+      f.y,
+      f.z + 60,
+      28,
+      f.config.accentColor,
+      f.config.skillNames.skill3,
+    );
+    if (reloadedAmmo > 0) {
       pushEffect(
         state,
-        'muzzleFlash',
-        f.x + f.facing * 48,
-        f.y,
-        f.z + 64,
-        7,
-        '#C2A679',
-        undefined,
-        f.facing,
-      );
-    } else {
-      state.hitstopFrames = Math.max(state.hitstopFrames, 10);
-      state.screenShake = Math.max(state.screenShake, 10);
-      pushEffect(
-        state,
-        'skill3Flash',
+        'floatingText',
         f.x,
         f.y,
-        f.z + 60,
-        28,
-        f.config.accentColor,
-        f.config.skillNames.skill3,
+        f.z + 144,
+        36,
+        '#C2A679',
+        `M45A1上膛! ${reloadedAmmo}发`,
       );
-      if (reloadedAmmo > 0) {
-        pushEffect(
-          state,
-          'floatingText',
-          f.x,
-          f.y,
-          f.z + 144,
-          36,
-          '#C2A679',
-          `M45A1上膛! ${reloadedAmmo}发`,
-        );
-      }
     }
   }
   return true;
@@ -2116,13 +2102,28 @@ function updateFighter(
         f.projectileSpawned = true;
         const spec = move.projectile;
         const isMiyaShot = f.currentSkill === 'skill3' && f.lastSkill3WasShot;
+        const spawnX = f.x + f.facing * spec.offsetX;
+        const spawnZ = f.z + spec.offsetZ;
+        if (isMiyaShot) {
+          pushEffect(
+            state,
+            'muzzleFlash',
+            spawnX,
+            f.y,
+            spawnZ,
+            7,
+            '#C2A679',
+            undefined,
+            f.facing,
+          );
+        }
         state.projectiles.push({
           id: state.nextEntityId++,
           owner: f.id,
           skillId: move.id,
-          x: f.x + f.facing * spec.offsetX,
+          x: spawnX,
           y: f.y,
-          z: f.z + spec.offsetZ,
+          z: spawnZ,
           vx: f.facing * spec.speedX,
           facing: f.facing,
           width: spec.width,
@@ -2429,9 +2430,9 @@ function resolveCombatHits(state: GameState): void {
         id: state.nextEntityId++,
         owner: s.owner,
         skillId: 'skill1', // 复用 skill1 的低伤/noStun/0回能属性
-        x: s.x + s.facing * 20,
+        x: s.x + s.facing * 18,
         y: s.y,
-        z: s.z,
+        z: s.z + 12,
         vx: s.facing * 10.5,
         facing: s.facing,
         width: 34,
@@ -2448,13 +2449,29 @@ function resolveCombatHits(state: GameState): void {
 
   for (let i = state.projectiles.length - 1; i >= 0; i--) {
     const p = state.projectiles[i];
-    p.x += p.vx;
-    if (p.vy) p.y += p.vy;
+    const isFirstFrame = p.life === p.maxLife;
+    const prevX = p.x;
+    if (!isFirstFrame) {
+      p.x += p.vx;
+      if (p.vy) p.y += p.vy;
+    }
     p.life--;
 
     const attacker = state.fighters[p.owner];
     const defender = state.fighters[p.owner === 0 ? 1 : 0];
-    const pBox = getProjectileHitbox(p);
+    const baseBox = getProjectileHitbox(p);
+    // 扫掠包围盒：首帧覆盖角色胸前到枪口/刀尖防贴身穿模，飞行中覆盖 prevX->p.x 防高速弹体跳帧漏判
+    const sweepOriginX =
+      isFirstFrame && !p.isDanmaku
+        ? attacker.x + p.facing * 14
+        : prevX;
+    const sweepMinX = Math.min(sweepOriginX, p.x) - p.width / 2;
+    const sweepMaxX = Math.max(sweepOriginX, p.x) + p.width / 2;
+    const pBox = {
+      ...baseBox,
+      x: sweepMinX,
+      w: Math.max(baseBox.w, sweepMaxX - sweepMinX),
+    };
     const hurtbox = getFighterHurtbox(defender);
 
     // PVE 擦弹机制：玩家瞬步无敌期间穿过弹幕，触发擦弹回能 +0.5！
