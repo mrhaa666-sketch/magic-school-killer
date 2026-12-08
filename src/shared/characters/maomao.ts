@@ -380,8 +380,8 @@ export const MAOMAO_CHARACTER: CharacterConfig = {
     durationFrames: 15 * FPS, // 持续 15s
     weakenedDurationFrames: 0, // 无虚弱期，结束后仅进 10s CD
     cooldownFrames: 10 * FPS, // 10s CD
-    tickIntervalFrames: FPS, // 每秒坠落 1 颗巨星
-    warningLeadFrames: 28,
+    tickIntervalFrames: Math.round(0.5 * FPS), // 每 0.5s 全图随机坠落 1 颗巨星
+    warningLeadFrames: 22,
     clawDamage: 28, // 巨星落点伤害 28
     clawRadiusX: 92,
     clawRadiusY: 48,

@@ -1737,12 +1737,12 @@ function updateFighter(
         const opp = state.fighters[f.id === 0 ? 1 : 0];
         if (opp.state !== 'ko') {
           if (isStarNebula) {
-            // 每秒在对手周边（略带伪随机偏移）坠落 1 颗星云巨星，落地后分裂为不等速彩色五角星弹幕
+            // 每 0.5s 在地图全区域随机降落 1 颗星云巨星，落地后分裂为双倍密度与双倍弹速的不等速彩色五角星弹幕
             const seq = Math.floor((spec.durationFrames - f.domainFrames) / Math.max(1, spec.tickIntervalFrames));
-            const offX = Math.sin(seq * 2.17 + state.frame * 0.03) * 115;
-            const offY = Math.cos(seq * 1.73 + state.frame * 0.02) * 42;
-            const tx = clamp(opp.x + offX, ARENA_MIN_X + 60, ARENA_MAX_X - 60);
-            const ty = clamp(opp.y + offY, ARENA_MIN_Y + 22, ARENA_MAX_Y - 22);
+            const rx = ((seq * 397 + state.frame * 53 + f.id * 131) % 997) / 997;
+            const ry = ((seq * 613 + state.frame * 29 + f.id * 277) % 991) / 991;
+            const tx = ARENA_MIN_X + 70 + rx * (ARENA_MAX_X - ARENA_MIN_X - 140);
+            const ty = ARENA_MIN_Y + 24 + ry * (ARENA_MAX_Y - ARENA_MIN_Y - 48);
             state.warningZones.push({
               id: state.nextEntityId++,
               owner: f.id,
@@ -3124,7 +3124,7 @@ function resolveCombatHits(state: GameState): void {
         applyHit(state, attacker, defender, blastMove, wz.x, wz.y, 40, wz.x);
       }
 
-      // 星云领域每秒巨星落地爆炸：分裂出 25 颗射速均不相等的彩色星星，扩散勾勒出「巨大手绘五角星」！
+      // 星云领域每 0.5s 巨星落地爆炸：分裂出 50 颗（弹幕翻倍）射速均不相等且弹速翻倍的彩色星星，扩散勾勒出「巨大手绘五角星」！
       if (isNebulaGiant) {
         const starDmg = wz.pentagramStarDamage ?? 12;
         const rotOffset = ((wz.id * 0.41) % (Math.PI * 2)) - Math.PI * 0.5;
@@ -3141,8 +3141,8 @@ function resolveCombatHits(state: GameState): void {
           [1, 3],
           [3, 0],
         ];
-        const samplesPerEdge = 5; // 5 条边 × 5 颗 = 25 颗，每颗到中心距离不同 -> 射速均不相等！
-        const baseSpeed = 8.4;
+        const samplesPerEdge = 10; // 5 条边 × 10 颗 = 50 颗（原 25 颗翻倍）
+        const baseSpeed = 16.8; // 原 8.4 翻倍
         for (let eIdx = 0; eIdx < edgeOrder.length; eIdx++) {
           const [aIdx, bIdx] = edgeOrder[eIdx];
           const [ax, ay] = verts[aIdx];
@@ -3167,8 +3167,8 @@ function resolveCombatHits(state: GameState): void {
               width: 24,
               height: 24,
               depthY: 26,
-              life: 72,
-              maxLife: 72,
+              life: 44,
+              maxLife: 44,
               hitDone: false,
               color: edgeColor,
               coreColor: '#FFFFFF',
