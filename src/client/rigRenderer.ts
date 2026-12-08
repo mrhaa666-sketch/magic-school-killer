@@ -375,11 +375,126 @@ function enhanceChenPose(p: RigPose, f: Fighter, state: GameState): RigPose {
   return q;
 }
 
+/** 琴吹 未夜专属动作张力后处理：正反手重心区分、切态甩腕、三连砍/十字斩躯干拧转、M45A1后坐力回弹（纯表现层） */
+function enhanceMiyaPose(p: RigPose, f: Fighter, state: GameState): RigPose {
+  const gf = state.frame;
+  const isForward = f.stance === 'forward';
+  const q: RigPose = { ...p };
+
+  // 正手稳重舒展、反手低重心迅捷
+  const leanMult = isForward ? 1.24 : 1.18;
+  const hipMult = isForward ? 1.14 : 1.12;
+  const armMult = isForward ? 1.16 : 1.14;
+  q.bodyLean = p.bodyLean * leanMult;
+  q.backHip = p.backHip * hipMult;
+  q.frontHip = p.frontHip * hipMult;
+  q.backShoulder = p.backShoulder * armMult;
+  q.frontShoulder = p.frontShoulder * armMult;
+  // 头部反向跟随躯干，带出鸭舌帽与青绿挑染发尾的滞后张力
+  q.headTilt = p.headTilt - p.bodyLean * 0.28;
+
+  if (f.state === 'attack' && f.currentSkill) {
+    const sf = f.stateFrame;
+    const move = getFighterMove(f, f.currentSkill);
+
+    if (f.currentSkill === 'skill1') {
+      // 切态甩腕：短促轻弹重心 + 头部微压
+      const snap = Math.sin(Math.min(1, sf / 8) * Math.PI);
+      q.rootY -= snap * 2.5;
+      q.headTilt -= snap * 5 * DEG;
+    } else if (f.currentSkill === 'skill2') {
+      if (f.parryActiveFrames > 0) {
+        // 1.0s 招架警戒：低重心稳固架刀，带克制呼吸张力
+        const taut = Math.sin(gf * 0.24) * 1.1;
+        q.rootY += 2.2 + taut * 0.5;
+        q.frontKnee += 5 * DEG;
+        q.backKnee += 4 * DEG;
+      } else {
+        // 空招 18 帧收刀硬直：重心略前泄、卸力收刀
+        q.bodyLean += 5 * DEG;
+        q.headTilt += 4 * DEG;
+      }
+    } else if (f.currentSkill === 'skill3') {
+      if (f.lastSkill3WasShot) {
+        // M45A1 点射后坐力回弹：前 5 帧肩部后坐、枪口微跳、头部轻微反向跟随
+        const kick = Math.max(0, 1 - sf / 6);
+        q.rootX -= kick * 3.5;
+        q.bodyLean -= kick * 7 * DEG;
+        q.headTilt += kick * 6 * DEG;
+        q.frontKnee += kick * 4 * DEG;
+      } else {
+        // 22 帧上膛：拉套筒瞬间肩背紧收
+        const rack = Math.sin(Math.min(1, sf / 22) * Math.PI);
+        q.rootY += rack * 2.5;
+        q.bodyLean += rack * 4 * DEG;
+      }
+    } else if (f.currentSkill === 'atk3' && !isForward) {
+      // 反手 3A 三连砍：3 段切斩节拍（sf 5 / 11 / 17）高频拧身
+      const beat = Math.sin(((sf - 5) / 6) * Math.PI * 2);
+      if (sf >= 4 && sf <= 19) {
+        q.bodyLean += (4 + beat * 7) * DEG;
+        q.rootX += 4 + beat * 3.5;
+        q.rootY += 2 - Math.abs(beat) * 1.5;
+      }
+    } else if (f.currentSkill === 'atk4' && isForward) {
+      // 正手 4A 十字两连斩：第 1 斩压前，第 2 斩大开合反拉斜切
+      if (sf < 6) {
+        const w = (6 - sf) / 6;
+        q.bodyLean -= 9 * DEG * w;
+        q.rootY += 3 * w;
+      } else if (sf <= 11) {
+        q.bodyLean += 8 * DEG;
+        q.rootX += 5;
+      } else if (sf <= 18) {
+        const p2 = (sf - 12) / 6;
+        q.bodyLean += (10 - p2 * 6) * DEG;
+        q.rootX += 6 * (1 - p2 * 0.4);
+      }
+    } else if (f.currentSkill === 'atk5') {
+      // 5A 往返飞刀：掷出前压，末段接刀微顿
+      if (sf < move.activeStart) {
+        const w = (move.activeStart - sf) / Math.max(1, move.activeStart);
+        q.bodyLean -= 9 * DEG * w;
+        q.rootX -= 3 * w;
+      } else if (sf >= move.totalFrames - 5) {
+        const catchT = Math.sin(((sf - (move.totalFrames - 5)) / 5) * Math.PI);
+        q.bodyLean -= catchT * 5 * DEG;
+        q.rootX -= catchT * 2.5;
+      }
+    } else {
+      // 其余 1A/2A/4A/空A：前 3 帧蓄势，出手前探，收招轻回弹
+      const wind = Math.min(4, Math.max(2, move.activeStart - 1));
+      if (sf < wind) {
+        const t = (wind - sf) / wind;
+        q.bodyLean -= (isForward ? 8.5 : 6.0) * DEG * t;
+        q.backShoulder -= 10 * DEG * t;
+        q.rootY += (isForward ? 2.6 : 1.8) * t;
+      } else {
+        const burst = Math.max(0, 1 - (sf - wind) / 9);
+        q.bodyLean += (isForward ? 6.5 : 5.0) * DEG * burst;
+        q.rootX += (isForward ? 4.0 : 3.2) * burst;
+      }
+    }
+  } else if (f.state === 'guard') {
+    q.rootY += 3.2;
+    q.frontKnee += 6 * DEG;
+    q.backKnee += 5 * DEG;
+    q.daggerAngleOffset = (p.daggerAngleOffset ?? 0) - 14 * DEG;
+  } else if (f.state === 'idle') {
+    const sway = Math.sin(gf * (isForward ? 0.055 : 0.075));
+    q.backKnee = p.backKnee + 3 * DEG + sway * 1.4 * DEG;
+    q.frontKnee = p.frontKnee + 3 * DEG - sway * 1.4 * DEG;
+    q.bodyLean += (isForward ? 1.5 : 3.2) * DEG;
+  }
+  return q;
+}
+
 function computePose(f: Fighter, state: GameState): RigPose {
   const raw = computePoseRaw(f, state);
   if (f.config.visualStyle === 'beisheng') return enhanceBeishengPose(raw, f, state);
   if (f.config.visualStyle === 'tianxi') return enhanceTianxiPose(raw, f, state);
   if (f.config.visualStyle === 'chen') return enhanceChenPose(raw, f, state);
+  if (f.config.visualStyle === 'miya') return enhanceMiyaPose(raw, f, state);
   return raw;
 }
 
@@ -701,125 +816,358 @@ function computePoseRaw(f: Fighter, state: GameState): RigPose {
       const move = getFighterMove(f, f.currentSkill);
       const t = Math.min(1, f.stateFrame / Math.max(1, move.totalFrames));
 
-      // 琴吹 未夜专属双刀/招架/M45A1 动作姿态
+      // 琴吹 未夜专属双刀/招架/M45A1 动作姿态（逐招三段式干脆动效）
       if (isMiya) {
+        const sf = f.stateFrame;
+        const isRev = f.stance === 'reverse';
+
         if (f.currentSkill === 'skill1') {
-          // 1 技能：瞬切正反手，手腕翻转短刀
+          // 1 技能：瞬切正反手，手腕干脆翻转短刀
           const spin = Math.sin(t * Math.PI);
           return {
             ...base,
-            bodyLean: (4 + spin * 6) * DEG,
-            frontShoulder: (20 + spin * 28) * DEG,
-            frontElbow: (68 - spin * 22) * DEG,
+            bodyLean: (4 + spin * 8) * DEG,
+            frontShoulder: (18 + spin * 38) * DEG,
+            frontElbow: (72 - spin * 28) * DEG,
+            backShoulder: (-14 - spin * 16) * DEG,
             daggerVisible: true,
-            daggerReverseGrip: f.stance === 'reverse',
-            daggerAngleOffset: spin * 140 * DEG,
+            daggerReverseGrip: isRev,
+            daggerAngleOffset: spin * 175 * DEG,
             expression: 'focused',
           };
         }
         if (f.currentSkill === 'skill2') {
-          // 2 技能：1.0s 强化招架架势 + 空招收刀硬直
+          // 2 技能：1.0s 强化招架架势 + 18 帧空招收刀硬直
           const isParryActive = f.parryActiveFrames > 0;
+          const recoverT = isParryActive ? 0 : Math.min(1, Math.max(0, (sf - 60) / 18));
           return {
             ...base,
-            rootY: isParryActive ? 4 : 1,
-            bodyLean: isParryActive ? -6 * DEG : 8 * DEG,
-            frontHip: isParryActive ? 22 * DEG : 12 * DEG,
-            frontKnee: isParryActive ? 22 * DEG : 10 * DEG,
-            backHip: -18 * DEG,
-            frontShoulder: isParryActive ? 42 * DEG : 10 * DEG,
-            frontElbow: isParryActive ? 96 * DEG : 38 * DEG,
-            backShoulder: isParryActive ? 26 * DEG : -12 * DEG,
-            backElbow: isParryActive ? 68 * DEG : 20 * DEG,
+            rootY: isParryActive ? 5 : lerp(5, 1, recoverT),
+            bodyLean: isParryActive ? -7 * DEG : lerp(-4 * DEG, 10 * DEG, recoverT),
+            frontHip: isParryActive ? 24 * DEG : lerp(22 * DEG, 12 * DEG, recoverT),
+            frontKnee: isParryActive ? 24 * DEG : lerp(22 * DEG, 10 * DEG, recoverT),
+            backHip: -20 * DEG,
+            frontShoulder: isParryActive ? 46 * DEG : lerp(36 * DEG, 8 * DEG, recoverT),
+            frontElbow: isParryActive ? 98 * DEG : lerp(84 * DEG, 34 * DEG, recoverT),
+            backShoulder: isParryActive ? 30 * DEG : lerp(20 * DEG, -14 * DEG, recoverT),
+            backElbow: isParryActive ? 72 * DEG : lerp(58 * DEG, 18 * DEG, recoverT),
             daggerVisible: true,
             daggerReverseGrip: true,
-            daggerAngleOffset: isParryActive ? -35 * DEG : 10 * DEG,
+            daggerAngleOffset: isParryActive ? -38 * DEG : lerp(-20 * DEG, 18 * DEG, recoverT),
             expression: 'focused',
           };
         }
         if (f.currentSkill === 'skill3') {
           if (f.lastSkill3WasShot) {
-            // M45A1 单发点射：前臂平举射击 + 后坐力微抬
-            const recoil = Math.max(0, 1 - f.stateFrame / 8);
+            // M45A1 单发点射：前臂平举战术射击 + 后坐力上跳回弹
+            const recoil = Math.max(0, 1 - sf / 7);
             return {
               ...base,
-              rootX: -recoil * 4,
-              bodyLean: (-2 - recoil * 4) * DEG,
-              frontShoulder: (88 - recoil * 12) * DEG,
-              frontElbow: (4 + recoil * 8) * DEG,
-              backShoulder: -16 * DEG,
-              backElbow: 30 * DEG,
+              rootX: -recoil * 5,
+              bodyLean: (-2 - recoil * 6) * DEG,
+              frontHip: (16 + recoil * 4) * DEG,
+              backHip: (-16 - recoil * 4) * DEG,
+              frontShoulder: (90 - recoil * 16) * DEG,
+              frontElbow: (4 + recoil * 10) * DEG,
+              backShoulder: (-18 - recoil * 10) * DEG,
+              backElbow: (34 + recoil * 12) * DEG,
               daggerVisible: false,
               pistolVisible: true,
-              pistolAngleOffset: -recoil * 16 * DEG,
+              pistolAngleOffset: -recoil * 22 * DEG,
               expression: 'focused',
             };
           }
-          // M45A1 上膛：双手拉套筒上膛
+          // M45A1 上膛（22 帧）：拔枪 -> 双手后拉套筒 -> 咔哒复位
           const rack = Math.sin(t * Math.PI);
+          const pullBack = sf >= 7 && sf <= 15 ? Math.sin(((sf - 7) / 8) * Math.PI) : 0;
           return {
             ...base,
-            rootY: 3,
-            bodyLean: 4 * DEG,
-            frontShoulder: (44 + rack * 26) * DEG,
-            frontElbow: (78 - rack * 28) * DEG,
-            backShoulder: (36 + rack * 18) * DEG,
-            backElbow: (82 - rack * 24) * DEG,
+            rootY: 3 + pullBack * 2,
+            bodyLean: (4 + pullBack * 4) * DEG,
+            frontShoulder: (44 + rack * 26 - pullBack * 8) * DEG,
+            frontElbow: (80 - rack * 26 + pullBack * 16) * DEG,
+            backShoulder: (38 + rack * 22 + pullBack * 14) * DEG,
+            backElbow: (86 - rack * 24 + pullBack * 12) * DEG,
             daggerVisible: false,
             pistolVisible: true,
-            pistolAngleOffset: -18 * DEG,
+            pistolAngleOffset: (-18 - pullBack * 10) * DEG,
             expression: 'focused',
           };
         }
 
-        // 普攻 1A~5A：根据正/反手与挥砍阶段做出干净凌厉的斩击/突刺/飞刀动作
-        const isRev = f.stance === 'reverse';
-        const swing = Math.sin(Math.min(1, t * 1.45) * Math.PI);
-        if (f.currentSkill === 'atk2' && isRev || f.currentSkill === 'atk3' && !isRev) {
-          // 突刺段
+        // 空中普攻：反手凌空疾刺 vs 正手重刃落劈
+        if (f.currentSkill === 'airAtk') {
+          if (isRev) {
+            const p = easeOutCubic(Math.min(1, sf / Math.max(1, move.activeEnd)));
+            const rec = sf > move.activeEnd ? (sf - move.activeEnd) / Math.max(1, move.totalFrames - move.activeEnd) : 0;
+            return {
+              ...base,
+              rootX: lerp(0, 14, p) * (1 - rec * 0.6),
+              bodyLean: lerp(14 * DEG, 26 * DEG, p) * (1 - rec * 0.4),
+              frontHip: 28 * DEG,
+              frontKnee: 46 * DEG,
+              backHip: -24 * DEG,
+              backKnee: 32 * DEG,
+              frontShoulder: lerp(24 * DEG, 102 * DEG, p),
+              frontElbow: lerp(72 * DEG, 6 * DEG, p),
+              backShoulder: -38 * DEG,
+              daggerVisible: true,
+              daggerReverseGrip: true,
+              daggerAngleOffset: 12 * DEG,
+              expression: 'focused',
+            };
+          } else {
+            // 正手空A：高举重刃 -> 斜下重劈
+            if (sf < move.activeStart) {
+              const p = sf / Math.max(1, move.activeStart);
+              return {
+                ...base,
+                bodyLean: lerp(4 * DEG, -14 * DEG, p),
+                frontHip: 30 * DEG,
+                frontKnee: 52 * DEG,
+                backHip: -20 * DEG,
+                backKnee: 34 * DEG,
+                frontShoulder: lerp(30 * DEG, 148 * DEG, p),
+                frontElbow: lerp(52 * DEG, 22 * DEG, p),
+                backShoulder: -34 * DEG,
+                daggerVisible: true,
+                daggerReverseGrip: false,
+                daggerAngleOffset: -42 * DEG,
+                expression: 'focused',
+              };
+            }
+            const p = easeOutCubic(Math.min(1, (sf - move.activeStart) / Math.max(1, move.activeEnd - move.activeStart)));
+            return {
+              ...base,
+              rootX: lerp(4, 12, p),
+              bodyLean: lerp(-12 * DEG, 24 * DEG, p),
+              frontHip: 24 * DEG,
+              frontKnee: 38 * DEG,
+              backHip: -26 * DEG,
+              backKnee: 28 * DEG,
+              frontShoulder: lerp(148 * DEG, 28 * DEG, p),
+              frontElbow: lerp(22 * DEG, 14 * DEG, p),
+              backShoulder: -44 * DEG,
+              daggerVisible: true,
+              daggerReverseGrip: false,
+              daggerAngleOffset: lerp(-42 * DEG, 34 * DEG, p),
+              expression: 'focused',
+            };
+          }
+        }
+
+        // 突刺段：反手 2A / 正手 3A
+        if ((f.currentSkill === 'atk2' && isRev) || (f.currentSkill === 'atk3' && !isRev)) {
+          const lung = sf < move.activeStart
+            ? -(sf / Math.max(1, move.activeStart)) * 0.25
+            : Math.sin(Math.min(1, (sf - move.activeStart + 1) / Math.max(1, move.totalFrames - move.activeStart)) * Math.PI);
+          const reach = isRev ? 13 : 16;
           return {
             ...base,
-            rootX: swing * 12,
-            bodyLean: (8 + swing * 14) * DEG,
-            frontHip: (16 + swing * 22) * DEG,
-            backHip: (-14 - swing * 16) * DEG,
-            frontShoulder: (28 + swing * 66) * DEG,
-            frontElbow: (52 - swing * 48) * DEG,
+            rootX: lung * reach,
+            rootY: Math.max(0, lung) * 3,
+            bodyLean: (8 + lung * (isRev ? 16 : 20)) * DEG,
+            frontHip: (16 + Math.max(0, lung) * 24) * DEG,
+            frontKnee: (14 + Math.max(0, lung) * 14) * DEG,
+            backHip: (-16 - Math.max(0, lung) * 20) * DEG,
+            frontShoulder: (26 + Math.max(0, lung) * 70) * DEG,
+            frontElbow: (56 - Math.max(0, lung) * 52) * DEG,
+            backShoulder: (-16 - Math.max(0, lung) * 24) * DEG,
             daggerVisible: true,
             daggerReverseGrip: isRev,
-            daggerAngleOffset: isRev ? 10 * DEG : -6 * DEG,
+            daggerAngleOffset: isRev ? 8 * DEG : -4 * DEG,
             expression: 'focused',
           };
         }
+
+        // 5A 往返飞刀：蓄力拉臂 -> 甩臂掷出 -> 后撤收势 -> 末段接刀
         if (f.currentSkill === 'atk5') {
-          // 5A 飞刀投掷：挥臂掷出
+          const throwT = easeOutCubic(Math.min(1, sf / Math.max(1, move.activeStart + 4)));
+          const catchT = sf >= move.totalFrames - 5 ? (sf - (move.totalFrames - 5)) / 5 : 0;
           return {
             ...base,
-            bodyLean: (-4 + swing * 16) * DEG,
-            frontShoulder: lerp(-24 * DEG, 102 * DEG, easeOutCubic(Math.min(1, t * 1.6))),
-            frontElbow: lerp(88 * DEG, 12 * DEG, easeOutCubic(Math.min(1, t * 1.6))),
-            daggerVisible: t < 0.25 || t > 0.78,
+            rootX: sf < move.activeStart ? -4 : lerp(8, -2, Math.min(1, (sf - move.activeStart) / 14)),
+            bodyLean: sf < move.activeStart ? -10 * DEG : lerp(18 * DEG, 4 * DEG, Math.min(1, (sf - move.activeStart) / 16)),
+            frontHip: (16 + throwT * 18) * DEG,
+            backHip: (-14 - throwT * 14) * DEG,
+            frontShoulder:
+              catchT > 0
+                ? lerp(78 * DEG, 26 * DEG, catchT)
+                : lerp(-28 * DEG, isRev ? 96 * DEG : 108 * DEG, throwT),
+            frontElbow:
+              catchT > 0
+                ? lerp(20 * DEG, 64 * DEG, catchT)
+                : lerp(92 * DEG, 10 * DEG, throwT),
+            backShoulder: (-12 - throwT * 26) * DEG,
+            daggerVisible: sf < move.activeStart - 1 || sf > move.totalFrames - 4,
             daggerReverseGrip: isRev,
-            daggerAngleOffset: -14 * DEG,
+            daggerAngleOffset: isRev ? 14 * DEG : -16 * DEG,
             expression: 'focused',
           };
         }
-        // 其余横砍/下挥/上挑/三连砍/十字两连斩
-        const rapidOsc =
-          (f.currentSkill === 'atk3' && isRev) || (f.currentSkill === 'atk4' && !isRev)
-            ? Math.sin(f.stateFrame * 0.9) * 34
-            : 0;
+
+        // 反手 3A：三连砍（5 / 11 / 17 三段独立方向高频挥斩）
+        if (f.currentSkill === 'atk3' && isRev) {
+          const phase = sf < 10 ? 0 : sf < 16 ? 1 : 2;
+          const localP =
+            phase === 0
+              ? Math.min(1, Math.max(0, (sf - 3) / 7))
+              : phase === 1
+                ? Math.min(1, Math.max(0, (sf - 10) / 6))
+                : Math.min(1, Math.max(0, (sf - 16) / 7));
+          const sh =
+            phase === 0
+              ? lerp(118 * DEG, 28 * DEG, easeOutCubic(localP))
+              : phase === 1
+                ? lerp(16 * DEG, 124 * DEG, easeOutCubic(localP))
+                : lerp(108 * DEG, 44 * DEG, easeOutCubic(localP));
+          return {
+            ...base,
+            rootX: 6 + (phase === 2 ? 5 : phase * 2),
+            bodyLean: (phase === 1 ? 6 : 15) * DEG,
+            frontHip: (20 + phase * 4) * DEG,
+            backHip: (-18 - phase * 3) * DEG,
+            frontShoulder: sh,
+            frontElbow: (phase === 2 ? 16 : 28) * DEG,
+            backShoulder: (phase === 1 ? 18 : -28) * DEG,
+            daggerVisible: true,
+            daggerReverseGrip: true,
+            daggerAngleOffset: (phase === 1 ? -34 : 38) * DEG,
+            expression: 'focused',
+          };
+        }
+
+        // 正手 4A：十字两连斩（7~11 右下斜劈，13~17 左下大开合反切）
+        if (f.currentSkill === 'atk4' && !isRev) {
+          if (sf < 7) {
+            const p = sf / 7;
+            return {
+              ...base,
+              bodyLean: lerp(4 * DEG, -12 * DEG, p),
+              frontShoulder: lerp(26 * DEG, 144 * DEG, p),
+              frontElbow: lerp(48 * DEG, 26 * DEG, p),
+              backShoulder: -24 * DEG,
+              daggerVisible: true,
+              daggerReverseGrip: false,
+              daggerAngleOffset: -44 * DEG,
+              expression: 'focused',
+            };
+          }
+          if (sf <= 12) {
+            const p = easeOutCubic((sf - 7) / 5);
+            return {
+              ...base,
+              rootX: lerp(2, 10, p),
+              bodyLean: lerp(-8 * DEG, 18 * DEG, p),
+              frontHip: 26 * DEG,
+              backHip: -22 * DEG,
+              frontShoulder: lerp(144 * DEG, 22 * DEG, p),
+              frontElbow: lerp(26 * DEG, 12 * DEG, p),
+              backShoulder: -36 * DEG,
+              daggerVisible: true,
+              daggerReverseGrip: false,
+              daggerAngleOffset: lerp(-44 * DEG, 34 * DEG, p),
+              expression: 'focused',
+            };
+          }
+          const p2 = easeOutCubic(Math.min(1, (sf - 13) / 7));
+          return {
+            ...base,
+            rootX: lerp(10, 14, p2),
+            bodyLean: lerp(16 * DEG, 8 * DEG, p2),
+            frontHip: 28 * DEG,
+            backHip: -24 * DEG,
+            frontShoulder: lerp(18 * DEG, 134 * DEG, p2),
+            frontElbow: lerp(14 * DEG, 18 * DEG, p2),
+            backShoulder: lerp(-36 * DEG, 18 * DEG, p2),
+            daggerVisible: true,
+            daggerReverseGrip: false,
+            daggerAngleOffset: lerp(34 * DEG, -38 * DEG, p2),
+            expression: 'focused',
+          };
+        }
+
+        // 正手 2A：上挑斩（蹲身贴地 -> 挺身上挑）
+        if (f.currentSkill === 'atk2' && !isRev) {
+          if (sf < move.activeStart) {
+            const p = sf / Math.max(1, move.activeStart);
+            return {
+              ...base,
+              rootY: p * 6,
+              bodyLean: lerp(4 * DEG, 16 * DEG, p),
+              frontShoulder: lerp(26 * DEG, -14 * DEG, p),
+              frontElbow: 42 * DEG,
+              daggerVisible: true,
+              daggerReverseGrip: false,
+              daggerAngleOffset: 24 * DEG,
+              expression: 'focused',
+            };
+          }
+          const p = easeOutCubic(Math.min(1, (sf - move.activeStart) / Math.max(1, move.activeEnd - move.activeStart + 3)));
+          return {
+            ...base,
+            rootX: lerp(2, 10, p),
+            rootY: lerp(6, -3, p),
+            bodyLean: lerp(14 * DEG, -4 * DEG, p),
+            frontHip: 24 * DEG,
+            backHip: -20 * DEG,
+            frontShoulder: lerp(-12 * DEG, 138 * DEG, p),
+            frontElbow: lerp(42 * DEG, 16 * DEG, p),
+            backShoulder: -28 * DEG,
+            daggerVisible: true,
+            daggerReverseGrip: false,
+            daggerAngleOffset: lerp(24 * DEG, -36 * DEG, p),
+            expression: 'focused',
+          };
+        }
+
+        // 下劈类：反手 4A / 正手 1A
+        if ((f.currentSkill === 'atk4' && isRev) || (f.currentSkill === 'atk1' && !isRev)) {
+          if (sf < move.activeStart) {
+            const p = sf / Math.max(1, move.activeStart);
+            return {
+              ...base,
+              bodyLean: lerp(4 * DEG, -12 * DEG, p),
+              frontShoulder: lerp(24 * DEG, 146 * DEG, p),
+              frontElbow: lerp(54 * DEG, 24 * DEG, p),
+              backShoulder: -24 * DEG,
+              daggerVisible: true,
+              daggerReverseGrip: isRev,
+              daggerAngleOffset: isRev ? 12 * DEG : -40 * DEG,
+              expression: 'focused',
+            };
+          }
+          const p = easeOutCubic(Math.min(1, (sf - move.activeStart) / Math.max(1, move.activeEnd - move.activeStart + 2)));
+          return {
+            ...base,
+            rootX: lerp(2, 10, p),
+            rootY: lerp(0, 4, p),
+            bodyLean: lerp(-10 * DEG, 20 * DEG, p),
+            frontHip: 24 * DEG,
+            backHip: -20 * DEG,
+            frontShoulder: lerp(146 * DEG, 24 * DEG, p),
+            frontElbow: lerp(24 * DEG, 16 * DEG, p),
+            backShoulder: -34 * DEG,
+            daggerVisible: true,
+            daggerReverseGrip: isRev,
+            daggerAngleOffset: isRev ? lerp(12 * DEG, 46 * DEG, p) : lerp(-40 * DEG, 34 * DEG, p),
+            expression: 'focused',
+          };
+        }
+
+        // 反手 1A：快抽横砍
+        const swing = Math.sin(Math.min(1, t * 1.45) * Math.PI);
         return {
           ...base,
-          rootX: swing * 8,
-          bodyLean: (6 + swing * 10) * DEG,
-          frontHip: (14 + swing * 16) * DEG,
-          frontShoulder: (18 + swing * 72 + rapidOsc) * DEG,
-          frontElbow: (68 - swing * 42) * DEG,
-          backShoulder: (-12 - swing * 18) * DEG,
+          rootX: swing * 9,
+          bodyLean: (8 + swing * 12) * DEG,
+          frontHip: (16 + swing * 18) * DEG,
+          frontShoulder: (20 + swing * 76) * DEG,
+          frontElbow: (68 - swing * 48) * DEG,
+          backShoulder: (-14 - swing * 22) * DEG,
           daggerVisible: true,
           daggerReverseGrip: isRev,
-          daggerAngleOffset: (isRev ? 28 : -28) * DEG + rapidOsc * 0.6 * DEG,
+          daggerAngleOffset: (isRev ? 32 : -28) * DEG,
           expression: 'focused',
         };
       }
@@ -2078,19 +2426,31 @@ function drawTorsoBlazer(
   ctx: CanvasRenderingContext2D,
   pal: ReturnType<typeof getPalette>,
   katanaDrawn = false,
+  miyaCloakFlare = 0,
 ): void {
   // 琴吹 未夜专属：黑色立领军装上衣 + 不对称黑色长斗篷 + 青绿领口滚边与橄榄叶袖徽 + 斜挎战术腰包
   if (pal.isMiya) {
-    // 1. 背后飘扬的不对称长斗篷下摆（深炭黑）
+    // 1. 背后飘扬的不对称长斗篷下摆（深炭黑 #2B2E36 + 随动作风压动态扬起 + 冷青绿内衬滚边）
+    const flare = miyaCloakFlare;
     ctx.fillStyle = pal.blazerDark;
     ctx.beginPath();
     ctx.moveTo(-14, -42);
-    ctx.lineTo(-24, 24);
-    ctx.lineTo(-7, 30);
-    ctx.lineTo(4, 10);
+    ctx.quadraticCurveTo(-24 - flare * 12, -8 - flare * 4, -24 - flare * 20, 24 - flare * 8);
+    ctx.lineTo(-7 - flare * 14, 30 - flare * 6);
+    ctx.quadraticCurveTo(-1 - flare * 6, 16, 4 - flare * 3, 10);
     ctx.lineTo(10, -40);
     ctx.closePath();
     ctx.fill();
+
+    // 斗篷扬起时微露冷青绿战术滚边高光，增强高速挥砍/切态辨识度
+    if (Math.abs(flare) > 0.12) {
+      ctx.strokeStyle = `rgba(155, 184, 159, ${Math.min(0.72, Math.abs(flare) * 0.65)})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-24 - flare * 20, 24 - flare * 8);
+      ctx.lineTo(-7 - flare * 14, 30 - flare * 6);
+      ctx.stroke();
+    }
 
     // 2. 黑色收腰军装上衣 + 不对称斜切衣摆
     ctx.fillStyle = pal.blazer;
@@ -3692,7 +4052,11 @@ function drawBeishengCombatVfx(
 /**
  * 渲染纯代码 2D 多关节骨骼角色（潮流漫画风）
  */
-function drawMiyaDagger(ctx: CanvasRenderingContext2D, reverseGrip: boolean): void {
+function drawMiyaDagger(
+  ctx: CanvasRenderingContext2D,
+  reverseGrip: boolean,
+  bonusEnergy = 0,
+): void {
   ctx.save();
   // 反手刀刃朝手腕后侧延伸，正手刀刃朝前方伸出
   if (reverseGrip) {
@@ -3703,6 +4067,20 @@ function drawMiyaDagger(ctx: CanvasRenderingContext2D, reverseGrip: boolean): vo
   ctx.fillRect(-8, -2.5, 11, 5);
   ctx.fillStyle = '#64748B';
   ctx.fillRect(2, -5.5, 2.5, 11);
+  // 额外能量（1~3点）在刃身外侧呈现低调冷青绿导光辉晕
+  if (bonusEnergy > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle =
+      bonusEnergy >= 3 ? 'rgba(230, 242, 232, 0.72)' : 'rgba(155, 184, 159, 0.48)';
+    ctx.lineWidth = 2.6 + bonusEnergy * 0.9;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(6, 0);
+    ctx.lineTo(34, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
   // 战术直刃（冷灰钢 + 青绿刃口微光）
   ctx.fillStyle = '#CBD5E1';
   ctx.beginPath();
@@ -3713,11 +4091,11 @@ function drawMiyaDagger(ctx: CanvasRenderingContext2D, reverseGrip: boolean): vo
   ctx.lineTo(4.5, 3.2);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = '#9BB89F';
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = bonusEnergy >= 3 ? '#E6F2E8' : '#9BB89F';
+  ctx.lineWidth = bonusEnergy >= 2 ? 1.6 : 1.2;
   ctx.beginPath();
   ctx.moveTo(5, -2.6);
-  ctx.lineTo(32, 0);
+  ctx.lineTo(33, 0);
   ctx.stroke();
   ctx.restore();
 }
@@ -3749,6 +4127,210 @@ function drawMiyaPistol(ctx: CanvasRenderingContext2D): void {
   ctx.restore();
 }
 
+/** 实时程序化导光带：沿椭圆弧动态生成头尖尾细的变宽弯曲光带 + 渐变辉光 + 锋利冷白导光芯 */
+function drawMiyaEnergyRibbon(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  startAng: number,
+  endAng: number,
+  thickness: number,
+  alpha: number,
+  options?: {
+    tilt?: number;
+    isForward?: boolean;
+    tipStar?: boolean;
+    outerColor?: string;
+    midColor?: string;
+  },
+): void {
+  if (alpha <= 0.02) return;
+  const steps = 16;
+  const tilt = options?.tilt ?? 0;
+  const isForward = options?.isForward ?? false;
+  const outerColor = options?.outerColor ?? (isForward ? '#A8C5AC' : '#9BB89F');
+  const midColor = options?.midColor ?? (isForward ? '#E6F2E8' : '#C7DEC9');
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (tilt !== 0) ctx.rotate(tilt);
+
+  const outerPts: Array<[number, number]> = [];
+  const innerPts: Array<[number, number]> = [];
+  const corePts: Array<[number, number]> = [];
+
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps; // 0 = 尾端, 1 = 刀尖前沿
+    const ang = startAng + (endAng - startAng) * u;
+    const ca = Math.cos(ang);
+    const sa = Math.sin(ang);
+    // 尾部尖细、中后段饱满、刀尖锋利收束的现代二次元刀光宽度曲线
+    const widthFactor = Math.sin(Math.pow(u, 0.72) * Math.PI);
+    const w = thickness * (0.12 + 0.88 * widthFactor);
+    const ox = ca * (rx + w * 0.45);
+    const oy = sa * (ry + w * 0.45);
+    const ix = ca * Math.max(4, rx - w * 0.65);
+    const iy = sa * Math.max(4, ry - w * 0.65);
+    outerPts.push([ox, oy]);
+    innerPts.push([ix, iy]);
+    corePts.push([ca * (rx + w * 0.12), sa * (ry + w * 0.12)]);
+  }
+
+  const tail = outerPts[0];
+  const tip = outerPts[steps];
+
+  // 第 1 层：外层冷青绿渐变辉光（lighter 叠加，模拟实时导光散射）
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const glowGrad = ctx.createLinearGradient(tail[0], tail[1], tip[0], tip[1]);
+  glowGrad.addColorStop(0, 'rgba(155, 184, 159, 0)');
+  glowGrad.addColorStop(0.45, `rgba(155, 184, 159, ${(alpha * 0.34).toFixed(3)})`);
+  glowGrad.addColorStop(0.85, `rgba(199, 222, 201, ${(alpha * 0.52).toFixed(3)})`);
+  glowGrad.addColorStop(1, `rgba(255, 255, 255, ${(alpha * 0.68).toFixed(3)})`);
+  ctx.fillStyle = glowGrad;
+  ctx.beginPath();
+  ctx.moveTo(outerPts[0][0], outerPts[0][1]);
+  for (let i = 1; i <= steps; i++) ctx.lineTo(outerPts[i][0], outerPts[i][1]);
+  for (let i = steps; i >= 0; i--) ctx.lineTo(innerPts[i][0], innerPts[i][1]);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // 第 2 层：高对比青绿主体光带（尾透明 -> 前沿冷青白）
+  const bodyGrad = ctx.createLinearGradient(tail[0], tail[1], tip[0], tip[1]);
+  bodyGrad.addColorStop(0, 'rgba(43, 46, 54, 0)');
+  bodyGrad.addColorStop(0.28, outerColor);
+  bodyGrad.addColorStop(0.75, midColor);
+  bodyGrad.addColorStop(1, '#FFFFFF');
+  ctx.globalAlpha = Math.min(1, alpha * 0.92);
+  ctx.fillStyle = bodyGrad;
+  ctx.beginPath();
+  ctx.moveTo(outerPts[0][0], outerPts[0][1]);
+  for (let i = 1; i <= steps; i++) ctx.lineTo(outerPts[i][0], outerPts[i][1]);
+  for (let i = steps; i >= 0; i--) ctx.lineTo(innerPts[i][0], innerPts[i][1]);
+  ctx.closePath();
+  ctx.fill();
+
+  // 第 3 层：锋利冷白导光刃芯线
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = Math.max(1.6, thickness * (isForward ? 0.22 : 0.17));
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = Math.min(1, alpha);
+  ctx.beginPath();
+  ctx.moveTo(corePts[Math.floor(steps * 0.25)][0], corePts[Math.floor(steps * 0.25)][1]);
+  for (let i = Math.floor(steps * 0.25) + 1; i <= steps; i++) {
+    ctx.lineTo(corePts[i][0], corePts[i][1]);
+  }
+  ctx.stroke();
+
+  // 刀尖前沿锐利四芒寒光闪
+  if (options?.tipStar && alpha > 0.35) {
+    drawMiyaGlintStar(ctx, tip[0], tip[1], 11 + thickness * 0.45, alpha, 0.25);
+  }
+
+  ctx.restore();
+}
+
+/** 实时四芒战术寒光星芒（刀尖 / 切态 / 折返点 / 十字交叉点） */
+function drawMiyaGlintStar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  alpha: number,
+  rot = 0,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.globalCompositeOperation = 'lighter';
+  const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, radius * 1.1);
+  glow.addColorStop(0, `rgba(255, 255, 255, ${(alpha * 0.9).toFixed(3)})`);
+  glow.addColorStop(0.45, `rgba(155, 184, 159, ${(alpha * 0.55).toFixed(3)})`);
+  glow.addColorStop(1, 'rgba(155, 184, 159, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 1.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  const inner = radius * 0.18;
+  ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, alpha).toFixed(3)})`;
+  ctx.beginPath();
+  ctx.moveTo(0, -radius);
+  ctx.lineTo(inner, -inner);
+  ctx.lineTo(radius * 1.2, 0);
+  ctx.lineTo(inner, inner);
+  ctx.lineTo(0, radius);
+  ctx.lineTo(-inner, inner);
+  ctx.lineTo(-radius * 1.2, 0);
+  ctx.lineTo(-inner, -inner);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/** 实时穿刺光锥（反手空A / 反手2A / 正手3A） */
+function drawMiyaThrustBeam(
+  ctx: CanvasRenderingContext2D,
+  startX: number,
+  y: number,
+  length: number,
+  halfHeight: number,
+  progress: number,
+  alpha: number,
+  tilt = 0,
+): void {
+  if (alpha <= 0.02) return;
+  ctx.save();
+  ctx.translate(startX, y);
+  if (tilt !== 0) ctx.rotate(tilt);
+
+  // 外层青绿穿刺渐变锥
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const coneGrad = ctx.createLinearGradient(0, 0, length, 0);
+  coneGrad.addColorStop(0, 'rgba(155, 184, 159, 0)');
+  coneGrad.addColorStop(0.35, `rgba(155, 184, 159, ${(alpha * 0.55).toFixed(3)})`);
+  coneGrad.addColorStop(0.8, `rgba(230, 242, 232, ${(alpha * 0.85).toFixed(3)})`);
+  coneGrad.addColorStop(1, `rgba(255, 255, 255, ${alpha.toFixed(3)})`);
+  ctx.fillStyle = coneGrad;
+  ctx.beginPath();
+  ctx.moveTo(0, -halfHeight * 0.25);
+  ctx.lineTo(length * 0.72, -halfHeight);
+  ctx.lineTo(length, 0);
+  ctx.lineTo(length * 0.72, halfHeight);
+  ctx.lineTo(0, halfHeight * 0.25);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // 内层锋利冷白穿刺射线
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.globalAlpha = Math.min(1, alpha);
+  ctx.lineWidth = Math.max(2, halfHeight * 0.24);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(length * 0.14, 0);
+  ctx.lineTo(length * 0.98, 0);
+  ctx.stroke();
+
+  // 2 道随穿刺进度向前掠过的透视破风椭圆环
+  for (let i = 0; i < 2; i++) {
+    const ringX = length * (0.28 + i * 0.34) + progress * 14;
+    const ringH = halfHeight * (1.25 - i * 0.25) * (0.8 + progress * 0.35);
+    ctx.strokeStyle = i === 0 ? 'rgba(155, 184, 159, 0.85)' : 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = i === 0 ? 2.4 : 1.8;
+    ctx.beginPath();
+    ctx.ellipse(ringX, 0, ringH * 0.32, ringH, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  drawMiyaGlintStar(ctx, length, 0, halfHeight * 0.85, alpha, 0);
+  ctx.restore();
+}
+
 function drawMiyaCombatVfx(
   ctx: CanvasRenderingContext2D,
   f: Fighter,
@@ -3756,69 +4338,410 @@ function drawMiyaCombatVfx(
 ): void {
   if (f.config.visualStyle !== 'miya') return;
 
-  // 2 技能：1.0s 强化招架青绿战术结界环
-  if (f.state === 'attack' && f.currentSkill === 'skill2' && f.parryActiveFrames > 0) {
-    const pulse = 0.85 + Math.sin(frame * 0.45) * 0.15;
+  // 0. 额外能量（1~3 点）身周低调战术菱形光点常驻指示（绝不糊屏、双方可读）
+  const bonusStacks = Math.floor(f.bonusEnergy);
+  if (bonusStacks > 0) {
     ctx.save();
-    ctx.translate(18, -62);
-    ctx.strokeStyle = '#9BB89F';
-    ctx.lineWidth = 3.5;
-    ctx.globalAlpha = 0.9;
-    ctx.beginPath();
-    ctx.arc(0, 0, 38 * pulse, -Math.PI * 0.65, Math.PI * 0.65);
-    ctx.stroke();
-    ctx.strokeStyle = '#E2F5E5';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.arc(0, 0, 31 * pulse, -Math.PI * 0.55, Math.PI * 0.55);
-    ctx.stroke();
+    for (let i = 0; i < bonusStacks; i++) {
+      const ang = frame * 0.065 + (i * Math.PI * 2) / bonusStacks;
+      const ox = Math.cos(ang) * 28;
+      const oy = -66 + Math.sin(ang) * 16;
+      const pulse = 0.72 + Math.sin(frame * 0.16 + i) * 0.22;
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = bonusStacks >= 3 ? `rgba(230, 242, 232, ${pulse})` : `rgba(155, 184, 159, ${pulse})`;
+      const s = bonusStacks >= 3 ? 5.2 : 4.2;
+      ctx.beginPath();
+      ctx.moveTo(0, -s);
+      ctx.lineTo(s * 0.65, 0);
+      ctx.lineTo(0, s);
+      ctx.lineTo(-s * 0.65, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
     ctx.restore();
-    return;
+  }
+
+  // 瞬步深炭黑斗篷风压导流线
+  if (f.dashFrames > 0) {
+    ctx.save();
+    for (const [lx, ly, len, isMint] of [
+      [-64, -92, 42, true],
+      [-74, -64, 54, false],
+      [-58, -36, 38, true],
+    ] as const) {
+      ctx.strokeStyle = isMint ? 'rgba(155, 184, 159, 0.78)' : 'rgba(43, 46, 54, 0.72)';
+      ctx.lineWidth = isMint ? 2.4 : 4.0;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(lx, ly);
+      ctx.lineTo(lx + len, ly);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 正面格挡战术刀光微弧（区别于 2 技能强化招架）
+  if (f.state === 'guard') {
+    const isPerfect = f.guardHoldFrames <= PERFECT_GUARD_FRAMES || f.perfectGuardWindowFrames > 14;
+    ctx.save();
+    ctx.strokeStyle = isPerfect ? 'rgba(230, 242, 232, 0.95)' : 'rgba(155, 184, 159, 0.78)';
+    ctx.lineWidth = isPerfect ? 4.2 : 2.8;
+    ctx.beginPath();
+    ctx.arc(22, -68, 42, -Math.PI * 0.36, Math.PI * 0.36);
+    ctx.stroke();
+    if (isPerfect) {
+      drawMiyaGlintStar(ctx, 64, -68, 18, 0.95, 0);
+    }
+    ctx.restore();
   }
 
   if (f.state !== 'attack' || !f.currentSkill) return;
   const move = getFighterMove(f, f.currentSkill);
+  const sf = f.stateFrame;
+  const isForward = f.stance === 'forward';
 
-  // 5A 飞刀去回视觉：在前方画出高速旋转的青绿飞刀残影
-  if (f.currentSkill === 'atk5' && f.stateFrame >= move.activeStart - 1 && f.stateFrame <= move.totalFrames - 3) {
-    const progress = (f.stateFrame - (move.activeStart - 1)) / Math.max(1, move.totalFrames - move.activeStart - 1);
-    const outAndBack = Math.sin(Math.min(1, progress) * Math.PI);
-    const maxDist = f.stance === 'forward' ? 168 : 144;
-    const knifeX = 30 + outAndBack * maxDist;
+  // ── 技能 1：正反手切换（手腕实时切风弧光 + 菱形寒光 + 斗篷风压弧）──
+  if (f.currentSkill === 'skill1') {
+    const p = Math.min(1, sf / Math.max(1, move.totalFrames));
+    const alpha = Math.sin(p * Math.PI);
+    drawMiyaEnergyRibbon(
+      ctx,
+      24,
+      -62,
+      36,
+      30,
+      isForward ? -Math.PI * 0.75 : Math.PI * 0.75,
+      isForward ? Math.PI * 0.45 : -Math.PI * 0.45,
+      11,
+      alpha,
+      { isForward, tipStar: true },
+    );
+    // 斗篷鼓风青绿滚边气弧
     ctx.save();
-    ctx.translate(knifeX, -62);
-    ctx.rotate(frame * (f.stance === 'reverse' ? 0.95 : 0.65));
-    ctx.strokeStyle = 'rgba(155, 184, 159, 0.72)';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = `rgba(155, 184, 159, ${(alpha * 0.65).toFixed(3)})`;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.arc(0, 0, 18, 0, Math.PI * 1.4);
+    ctx.arc(-10, -54, 28 + p * 18, Math.PI * 0.72, Math.PI * 1.28);
     ctx.stroke();
-    drawMiyaDagger(ctx, false);
     ctx.restore();
     return;
   }
 
-  // 1A~4A 刀光弧线（反手偏青绿锐利、正手偏银白厚重）
-  const inPrimary = f.stateFrame >= move.activeStart - 1 && f.stateFrame <= move.activeEnd + 2;
-  const inSecond =
-    Boolean(move.secondHit) &&
-    f.stateFrame >= move.secondHit!.activeStart - 1 &&
-    f.stateFrame <= move.secondHit!.activeEnd + 2;
-  if (f.currentSkill.startsWith('atk') && (inPrimary || inSecond)) {
-    const isForward = f.stance === 'forward';
-    ctx.save();
-    ctx.translate(28, -64);
-    ctx.strokeStyle = isForward ? '#E2E8F0' : '#9BB89F';
-    ctx.lineWidth = isForward ? 8 : 5.5;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    if (inSecond) {
-      ctx.arc(10, 0, 56, Math.PI * 0.4, -Math.PI * 0.45, true);
+  // ── 技能 2：1.0s 强化招架警戒环 / 18 帧空招收刀断弧消散 ──
+  if (f.currentSkill === 'skill2') {
+    if (f.parryActiveFrames > 0) {
+      const pulse = 0.9 + Math.sin(frame * 0.38) * 0.1;
+      const remainRatio = Math.min(1, f.parryActiveFrames / 60);
+      ctx.save();
+      ctx.translate(20, -64);
+
+      // 外层渐变青绿导光盾弧
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const shieldGrad = ctx.createRadialGradient(8, 0, 12, 8, 0, 52 * pulse);
+      shieldGrad.addColorStop(0, 'rgba(230, 242, 232, 0.22)');
+      shieldGrad.addColorStop(0.65, 'rgba(155, 184, 159, 0.34)');
+      shieldGrad.addColorStop(1, 'rgba(155, 184, 159, 0)');
+      ctx.fillStyle = shieldGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, 50 * pulse, -Math.PI * 0.62, Math.PI * 0.62);
+      ctx.fill();
+      ctx.restore();
+
+      // 主战术警戒双弧（随剩余时间微妙收缩可读）
+      ctx.strokeStyle = '#9BB89F';
+      ctx.lineWidth = 4.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0, 42 * pulse, -Math.PI * 0.62 * (0.45 + remainRatio * 0.55), Math.PI * 0.62 * (0.45 + remainRatio * 0.55));
+      ctx.stroke();
+
+      ctx.strokeStyle = '#E6F2E8';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(0, 0, 34 * pulse, -Math.PI * 0.5, Math.PI * 0.5);
+      ctx.stroke();
+
+      // 战术刻度短线与中心菱形盾纹
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = 1.6;
+      for (const a of [-0.75, -0.35, 0, 0.35, 0.75]) {
+        const r1 = 35 * pulse;
+        const r2 = (a === 0 ? 48 : 44) * pulse;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
+        ctx.lineTo(Math.cos(a) * r2, Math.sin(a) * r2);
+        ctx.stroke();
+      }
+      drawMiyaGlintStar(ctx, 36 * pulse, 0, 12 * pulse, 0.88, frame * 0.05);
+      ctx.restore();
     } else {
-      ctx.arc(6, 0, isForward ? 58 : 48, -Math.PI * 0.45, Math.PI * 0.35);
+      // 18 帧空招收刀硬直：警戒弧快速衰减碎裂
+      const rec = Math.min(1, Math.max(0, (sf - 60) / 14));
+      const a = (1 - rec) * 0.65;
+      if (a > 0.04) {
+        ctx.save();
+        ctx.translate(20, -64);
+        ctx.strokeStyle = `rgba(155, 184, 159, ${a.toFixed(3)})`;
+        ctx.lineWidth = 2.4 * (1 - rec);
+        ctx.setLineDash([8, 10]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 38 + rec * 14, -Math.PI * 0.45, Math.PI * 0.45);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
     }
-    ctx.stroke();
-    ctx.restore();
+    return;
+  }
+
+  // ── 技能 3：M45A1 上膛金属拉丝光与充能导光环 / 点射枪口实时回流焰 ──
+  if (f.currentSkill === 'skill3') {
+    if (!f.lastSkill3WasShot) {
+      // 上膛 22 帧：7~15 帧拉套筒高光闪 + 充能导光收缩环
+      if (sf >= 6 && sf <= 18) {
+        const p = (sf - 6) / 12;
+        const glowAlpha = Math.sin(p * Math.PI);
+        drawMiyaGlintStar(ctx, 26, -70, 14 * glowAlpha + 4, glowAlpha, p * 0.8);
+        ctx.save();
+        ctx.strokeStyle = `rgba(194, 166, 121, ${(glowAlpha * 0.75).toFixed(3)})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(26, -70, 32 * (1 - p * 0.65), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (sf >= 2 && sf <= 6) {
+      // 点射枪口贴身实时导光瞬闪（与 renderer.ts 的 muzzleFlash 叠加出层次感）
+      const a = 1 - (sf - 2) / 5;
+      ctx.save();
+      ctx.translate(44, -64);
+      ctx.globalCompositeOperation = 'lighter';
+      const rad = ctx.createRadialGradient(4, 0, 1, 6, 0, 26 * a + 8);
+      rad.addColorStop(0, `rgba(255, 255, 255, ${a.toFixed(3)})`);
+      rad.addColorStop(0.45, `rgba(254, 240, 138, ${(a * 0.75).toFixed(3)})`);
+      rad.addColorStop(1, 'rgba(194, 166, 121, 0)');
+      ctx.fillStyle = rad;
+      ctx.beginPath();
+      ctx.arc(6, 0, 26 * a + 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    return;
+  }
+
+  // ── 空中普攻：反手凌空疾刺 vs 正手重刃落劈 ──
+  if (f.currentSkill === 'airAtk') {
+    if (sf >= move.activeStart - 1 && sf <= move.activeEnd + 2) {
+      const p = (sf - (move.activeStart - 1)) / Math.max(1, move.activeEnd - move.activeStart + 3);
+      const a = Math.sin(Math.min(1, p) * Math.PI);
+      if (!isForward) {
+        drawMiyaThrustBeam(ctx, 18, -58, 96, 18, p, a, 0.14);
+      } else {
+        drawMiyaEnergyRibbon(ctx, 20, -64, 72, 66, -Math.PI * 0.78, Math.PI * 0.42, 24, a, {
+          isForward: true,
+          tipStar: true,
+        });
+      }
+    }
+    return;
+  }
+
+  // ── 5A 往返飞刀：反手旋转风刃 vs 正手高速直线投掷 ──
+  if (f.currentSkill === 'atk5' && sf >= move.activeStart - 1 && sf <= move.totalFrames - 3) {
+    const progress = (sf - (move.activeStart - 1)) / Math.max(1, move.totalFrames - move.activeStart - 1);
+    const outAndBack = Math.sin(Math.min(1, progress) * Math.PI);
+    const returning = progress > 0.5;
+    const maxDist = isForward ? 168 : 144;
+    const knifeX = 30 + outAndBack * maxDist;
+    const knifeY = -62;
+
+    if (isForward) {
+      // 正手 5A：高速直线寒光往返拖尾带 + 前端破空光锥 + 音爆环
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const trailStart = returning ? Math.min(knifeX + 82, 30 + maxDist + 14) : Math.max(26, knifeX - 96);
+      const trailGrad = ctx.createLinearGradient(trailStart, knifeY, knifeX, knifeY);
+      trailGrad.addColorStop(0, 'rgba(155, 184, 159, 0)');
+      trailGrad.addColorStop(0.55, 'rgba(155, 184, 159, 0.75)');
+      trailGrad.addColorStop(1, '#FFFFFF');
+      ctx.fillStyle = trailGrad;
+      ctx.beginPath();
+      ctx.moveTo(trailStart, knifeY - 2);
+      ctx.lineTo(knifeX, knifeY - 12);
+      ctx.lineTo(knifeX + (returning ? -18 : 22), knifeY);
+      ctx.lineTo(knifeX, knifeY + 12);
+      ctx.lineTo(trailStart, knifeY + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // 破空音爆椭圆环
+      ctx.save();
+      ctx.strokeStyle = returning ? 'rgba(230, 242, 232, 0.92)' : 'rgba(155, 184, 159, 0.85)';
+      ctx.lineWidth = returning ? 3.2 : 2.4;
+      ctx.beginPath();
+      ctx.ellipse(knifeX + (returning ? 8 : -8), knifeY, 9, returning ? 26 : 20, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // 直线高速飞刀本体
+      ctx.save();
+      ctx.translate(knifeX, knifeY);
+      if (returning) ctx.scale(-1, 1);
+      drawMiyaDagger(ctx, false, Math.floor(f.bonusEnergy));
+      ctx.restore();
+    } else {
+      // 反手 5A：双层螺旋旋转风刃导光环 + 曲线拉丝尾迹 + 高速自转短刀
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const tailX = Math.max(24, knifeX - (returning ? -52 : 68));
+      const wakeGrad = ctx.createLinearGradient(tailX, knifeY, knifeX, knifeY);
+      wakeGrad.addColorStop(0, 'rgba(155, 184, 159, 0)');
+      wakeGrad.addColorStop(1, 'rgba(199, 222, 201, 0.58)');
+      ctx.strokeStyle = wakeGrad;
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(tailX, knifeY);
+      ctx.lineTo(knifeX, knifeY);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(knifeX, knifeY);
+      ctx.rotate(frame * 0.98);
+      drawMiyaEnergyRibbon(ctx, 0, 0, 26, 24, 0, Math.PI * 1.35, 9, 0.92, { isForward: false });
+      drawMiyaEnergyRibbon(ctx, 0, 0, 20, 18, Math.PI, Math.PI * 2.2, 6, 0.85, {
+        outerColor: '#E6F2E8',
+        midColor: '#FFFFFF',
+      });
+      drawMiyaDagger(ctx, false, Math.floor(f.bonusEnergy));
+      ctx.restore();
+    }
+
+    // 折返顶点寒光瞬闪
+    if (progress > 0.44 && progress < 0.58) {
+      const turnAlpha = 1 - Math.abs(progress - 0.51) / 0.07;
+      drawMiyaGlintStar(ctx, knifeX, knifeY, isForward ? 26 : 20, turnAlpha, frame * 0.15);
+    }
+    return;
+  }
+
+  // ── 反手 3A：三连砍（3 段独立方向实时导光带 + 交叉光网）──
+  if (f.currentSkill === 'atk3' && !isForward) {
+    // 第 1 斩：右上斜劈 (sf 4~11)
+    if (sf >= 4 && sf <= 11) {
+      const p1 = (sf - 4) / 7;
+      drawMiyaEnergyRibbon(ctx, 26, -66, 62, 46, -Math.PI * 0.65, Math.PI * 0.32, 16, Math.sin(p1 * Math.PI), {
+        tilt: -0.18,
+        tipStar: sf <= 8,
+      });
+    }
+    // 第 2 斩：左下反挑 (sf 10~16)
+    if (sf >= 10 && sf <= 16) {
+      const p2 = (sf - 10) / 6;
+      drawMiyaEnergyRibbon(ctx, 28, -62, 64, 48, Math.PI * 0.55, -Math.PI * 0.45, 17, Math.sin(p2 * Math.PI), {
+        tilt: 0.16,
+        tipStar: sf <= 14,
+      });
+    }
+    // 第 3 斩：加宽水平疾切终结 (sf 15~21)
+    if (sf >= 15 && sf <= 21) {
+      const p3 = (sf - 15) / 6;
+      drawMiyaEnergyRibbon(ctx, 30, -64, 72, 28, -Math.PI * 0.58, Math.PI * 0.42, 22, Math.sin(p3 * Math.PI), {
+        outerColor: '#C7DEC9',
+        midColor: '#FFFFFF',
+        tipStar: true,
+      });
+    }
+    return;
+  }
+
+  // ── 正手 4A：十字两连斩（右下斜劈残留 + 左下反切交错点亮 X 形导光裂痕）──
+  if (f.currentSkill === 'atk4' && isForward) {
+    // 第 1 斩：右下斜劈 (activeStart 7~11，留痕至 18 帧)
+    if (sf >= 6 && sf <= 18) {
+      const a1 = sf <= 11 ? Math.sin(((sf - 6) / 5) * Math.PI * 0.5 + 0.2) : Math.max(0, 1 - (sf - 11) / 7) * 0.72;
+      drawMiyaEnergyRibbon(ctx, 28, -66, 74, 58, -Math.PI * 0.72, Math.PI * 0.36, 22, a1, {
+        tilt: 0.14,
+        isForward: true,
+        tipStar: sf <= 11,
+      });
+    }
+    // 第 2 斩：左下大开合反切 (secondHit 13~17)
+    if (sf >= 12 && sf <= 21) {
+      const p2 = (sf - 12) / 9;
+      const a2 = Math.sin(Math.min(1, p2) * Math.PI);
+      drawMiyaEnergyRibbon(ctx, 30, -64, 78, 60, Math.PI * 0.62, -Math.PI * 0.48, 25, a2, {
+        tilt: -0.14,
+        isForward: true,
+        outerColor: '#C7DEC9',
+        midColor: '#FFFFFF',
+        tipStar: true,
+      });
+
+      // 十字交错瞬间：在中心实时点亮 X 形青绿+纯白导光裂痕
+      const crossAlpha = Math.sin(Math.min(1, p2 * 1.15) * Math.PI);
+      if (crossAlpha > 0.08) {
+        ctx.save();
+        ctx.translate(64, -64);
+        ctx.globalCompositeOperation = 'lighter';
+        const arm = 36 + p2 * 24;
+        for (const [rot, w, col] of [
+          [Math.PI * 0.25, 8 * crossAlpha, 'rgba(155, 184, 159, 0.85)'],
+          [-Math.PI * 0.25, 8 * crossAlpha, 'rgba(155, 184, 159, 0.85)'],
+          [Math.PI * 0.25, 3 * crossAlpha, '#FFFFFF'],
+          [-Math.PI * 0.25, 3 * crossAlpha, '#FFFFFF'],
+        ] as const) {
+          ctx.save();
+          ctx.rotate(rot);
+          ctx.strokeStyle = col;
+          ctx.lineWidth = w;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(-arm, 0);
+          ctx.lineTo(arm, 0);
+          ctx.stroke();
+          ctx.restore();
+        }
+        drawMiyaGlintStar(ctx, 0, 0, 24 * crossAlpha + 6, crossAlpha, Math.PI * 0.25);
+        ctx.restore();
+      }
+    }
+    return;
+  }
+
+  // ── 其余地面普攻（反手 1A/2A/4A，正手 1A/2A/3A）──
+  if (f.currentSkill.startsWith('atk') && sf >= move.activeStart - 1 && sf <= move.activeEnd + 2) {
+    const p = (sf - (move.activeStart - 1)) / Math.max(1, move.activeEnd - move.activeStart + 3);
+    const a = Math.sin(Math.min(1, p) * Math.PI);
+
+    if ((!isForward && f.currentSkill === 'atk2') || (isForward && f.currentSkill === 'atk3')) {
+      // 反手 2A / 正手 3A 突刺
+      drawMiyaThrustBeam(ctx, 22, -64, isForward ? 104 : 86, isForward ? 20 : 15, p, a, 0);
+    } else if (!isForward && f.currentSkill === 'atk1') {
+      // 反手 1A：水平快切横砍
+      drawMiyaEnergyRibbon(ctx, 24, -64, 62, 24, -Math.PI * 0.56, Math.PI * 0.42, 16, a, {
+        isForward: false,
+        tipStar: true,
+      });
+    } else if (isForward && f.currentSkill === 'atk2') {
+      // 正手 2A：升龙上挑斩
+      drawMiyaEnergyRibbon(ctx, 26, -60, 68, 62, Math.PI * 0.52, -Math.PI * 0.56, 21, a, {
+        isForward: true,
+        tipStar: true,
+      });
+    } else {
+      // 反手 4A 下劈 / 正手 1A 重挥下砍
+      drawMiyaEnergyRibbon(ctx, 24, -66, isForward ? 68 : 58, isForward ? 64 : 56, -Math.PI * 0.72, Math.PI * 0.34, isForward ? 22 : 17, a, {
+        isForward,
+        tipStar: true,
+      });
+    }
   }
 }
 
@@ -4005,7 +4928,27 @@ export function drawProceduralFighter(
     drawTianxiBackHair(ctx, pal, frame);
     ctx.restore();
   }
-  drawTorsoBlazer(ctx, pal, Boolean(pose.katanaVisible));
+  let miyaCloakFlare = 0;
+  if (pal.isMiya) {
+    const idleWave = Math.sin(frame * 0.1) * 0.14;
+    if (f.dashFrames > 0) {
+      miyaCloakFlare = 1.15;
+    } else if (f.state === 'attack' && f.currentSkill) {
+      if (f.currentSkill === 'skill1') miyaCloakFlare = 0.95;
+      else if (f.currentSkill === 'skill2') miyaCloakFlare = f.parryActiveFrames > 0 ? 0.25 + idleWave * 0.5 : -0.15;
+      else if (f.currentSkill === 'skill3' && f.lastSkill3WasShot) miyaCloakFlare = Math.max(0.2, 0.9 - f.stateFrame * 0.08);
+      else if (f.currentSkill === 'atk3' && f.stance === 'reverse') miyaCloakFlare = 0.72 + Math.sin(f.stateFrame * 1.1) * 0.35;
+      else if (f.currentSkill === 'atk4' && f.stance === 'forward') miyaCloakFlare = 0.85 + Math.sin(f.stateFrame * 0.7) * 0.35;
+      else miyaCloakFlare = 0.65 + idleWave;
+    } else if (f.state === 'move') {
+      miyaCloakFlare = 0.52 + Math.sin(frame * 0.24) * 0.18;
+    } else if (f.z > 2) {
+      miyaCloakFlare = 0.78 + idleWave;
+    } else {
+      miyaCloakFlare = 0.16 + idleWave;
+    }
+  }
+  drawTorsoBlazer(ctx, pal, Boolean(pose.katanaVisible), miyaCloakFlare);
   ctx.translate(0, -45);
   ctx.rotate(pose.headTilt);
   if (pal.isBeisheng) ctx.scale(0.94, 0.94); // 头身比更修长
@@ -4083,7 +5026,7 @@ export function drawProceduralFighter(
     ctx.save();
     ctx.translate(frontHandX + 1, frontHandY);
     ctx.rotate(forearmAngle + (pose.daggerAngleOffset ?? 0));
-    drawMiyaDagger(ctx, Boolean(pose.daggerReverseGrip));
+    drawMiyaDagger(ctx, Boolean(pose.daggerReverseGrip), Math.floor(f.bonusEnergy));
     ctx.restore();
   }
 

@@ -36,6 +36,24 @@ import {
   emitChenSwordPrep,
   emitChenSwordSlash,
   emitChenWeakenedWisp,
+  emitMiyaBladeSlash,
+  emitMiyaBonusEnergyAmbient,
+  emitMiyaBonusEnergyGain,
+  emitMiyaBulletImpact,
+  emitMiyaBulletTrail,
+  emitMiyaCloakWind,
+  emitMiyaCrossBurst,
+  emitMiyaGroundShock,
+  emitMiyaGunReload,
+  emitMiyaGunShot,
+  emitMiyaHitSparks,
+  emitMiyaKnifeTrail,
+  emitMiyaKnifeTurn,
+  emitMiyaParryAura,
+  emitMiyaParryBurst,
+  emitMiyaParryWhiff,
+  emitMiyaStanceSwitch,
+  emitMiyaThrust,
   emitShieldShatter,
   emitShock,
   emitSplat,
@@ -775,6 +793,311 @@ function drawChenScreenFlash(ctx: CanvasRenderingContext2D): void {
   ctx.restore();
 }
 
+// ───────────── 琴吹 未夜（miya）粒子与斗篷风压残影驱动（独立隔离，无全屏瞬闪）─────────────
+interface MiyaAfterimage {
+  x: number;
+  y: number;
+  z: number;
+  facing: number;
+  life: number;
+  maxLife: number;
+  isForward: boolean;
+}
+
+let lastMiyaParticleFrame = -1;
+const seenMiyaEffectIds = new Set<number>();
+const prevMiyaProjectiles = new Map<number, { x: number; y: number; dir: number }>();
+const prevMiyaBonusEnergy = new Map<Fighter['id'], number>();
+const prevMiyaParryActive = new Map<Fighter['id'], number>();
+const miyaReloadConsumedBonus = new Map<Fighter['id'], number>();
+const miyaAfterimages: MiyaAfterimage[] = [];
+
+function pushMiyaAfterimage(
+  x: number,
+  y: number,
+  z: number,
+  facing: number,
+  life: number,
+  isForward: boolean,
+): void {
+  miyaAfterimages.push({ x, y, z, facing, life, maxLife: life, isForward });
+  if (miyaAfterimages.length > 10) {
+    miyaAfterimages.shift();
+  }
+}
+
+function stepMiyaParticles(state: GameState): void {
+  if (state.frame === lastMiyaParticleFrame) return;
+  if (state.frame < lastMiyaParticleFrame) {
+    seenMiyaEffectIds.clear();
+    prevMiyaProjectiles.clear();
+    prevMiyaBonusEnergy.clear();
+    prevMiyaParryActive.clear();
+    miyaReloadConsumedBonus.clear();
+    miyaAfterimages.length = 0;
+  }
+  lastMiyaParticleFrame = state.frame;
+
+  for (let i = miyaAfterimages.length - 1; i >= 0; i--) {
+    miyaAfterimages[i].life -= 1;
+    if (miyaAfterimages[i].life <= 0) miyaAfterimages.splice(i, 1);
+  }
+
+  const miyaFighters: Fighter[] = [];
+  const miyaIds = new Set<Fighter['id']>();
+
+  for (const f of state.fighters) {
+    if (f.config.visualStyle !== 'miya') continue;
+    miyaFighters.push(f);
+    miyaIds.add(f.id);
+
+    const dir = f.facing;
+    const baseY = f.y - f.z;
+    const isForward = f.stance === 'forward';
+    const curBonus = Math.floor(f.bonusEnergy);
+    const prevBonus = prevMiyaBonusEnergy.get(f.id) ?? 0;
+
+    // 额外能量获得 / 上膛消耗检测
+    if (curBonus > prevBonus) {
+      emitMiyaBonusEnergyGain(f.x, baseY, curBonus);
+    } else if (
+      curBonus === 0 &&
+      prevBonus > 0 &&
+      f.state === 'attack' &&
+      f.currentSkill === 'skill3' &&
+      !f.lastSkill3WasShot
+    ) {
+      miyaReloadConsumedBonus.set(f.id, prevBonus);
+    }
+    prevMiyaBonusEnergy.set(f.id, curBonus);
+
+    if (curBonus > 0 && state.frame % 9 === 0) {
+      emitMiyaBonusEnergyAmbient(f.x, baseY, curBonus);
+    }
+
+    // 2 技能 1.0s 招架警戒与空招收刀硬直检测
+    const prevParry = prevMiyaParryActive.get(f.id) ?? 0;
+    if (f.parryActiveFrames > 0) {
+      if (state.frame % 3 === 0) {
+        emitMiyaParryAura(f.x, baseY, dir);
+      }
+    } else if (prevParry > 0 && f.state === 'attack' && f.currentSkill === 'skill2') {
+      // 未触发弹反，进入 18 帧空招收刀硬直
+      emitMiyaParryWhiff(f.x, baseY, dir);
+    }
+    prevMiyaParryActive.set(f.id, f.parryActiveFrames);
+
+    // 瞬步斗篷风压
+    if (f.dashFrames > 0 && state.frame % 2 === 0) {
+      emitMiyaCloakWind(f.x, baseY - 46, dir, false);
+    }
+
+    if (f.state !== 'attack' || !f.currentSkill) {
+      miyaReloadConsumedBonus.delete(f.id);
+      continue;
+    }
+
+    const move = getFighterMove(f, f.currentSkill);
+    const sf = f.stateFrame;
+
+    if (f.currentSkill === 'skill1') {
+      if (sf === 1) {
+        emitMiyaStanceSwitch(f.x, baseY, dir, isForward);
+        pushMiyaAfterimage(f.x, f.y, f.z, dir, 7, isForward);
+      }
+    } else if (f.currentSkill === 'skill3') {
+      if (f.lastSkill3WasShot) {
+        if (sf === 3) {
+          emitMiyaGunShot(f.x + dir * 44, baseY - 64, dir);
+          emitMiyaCloakWind(f.x, baseY - 48, -dir, false);
+        }
+      } else {
+        const consumed = miyaReloadConsumedBonus.get(f.id) ?? 0;
+        if (consumed > 0 && (sf === 3 || sf === 8 || sf === 13)) {
+          emitMiyaGunReload(f.x, baseY, dir, 'charge', consumed);
+        }
+        if (sf === 10) {
+          emitMiyaGunReload(f.x, baseY, dir, 'rack', consumed);
+        }
+      }
+    } else if (f.currentSkill === 'airAtk') {
+      if (!isForward) {
+        if (sf >= move.activeStart && sf <= move.activeEnd) {
+          emitMiyaThrust(f.x + dir * 20, baseY - 58, dir, 96, false, sf === move.activeStart);
+          if (sf === move.activeStart) {
+            pushMiyaAfterimage(f.x, f.y, f.z, dir, 8, false);
+            emitMiyaCloakWind(f.x, baseY - 52, dir, true);
+          }
+        }
+      } else {
+        if (sf >= move.activeStart && sf <= move.activeEnd) {
+          emitMiyaBladeSlash(f.x + dir * 22, baseY - 64, dir, -1.9, 0.9, 68, sf === move.activeStart, true);
+          if (sf === move.activeStart) {
+            pushMiyaAfterimage(f.x, f.y, f.z, dir, 9, true);
+            emitMiyaCloakWind(f.x, baseY - 52, dir, true);
+          }
+        }
+      }
+    } else if (f.currentSkill === 'atk5') {
+      if (sf >= move.activeStart && sf <= move.totalFrames - 3) {
+        const progress = (sf - (move.activeStart - 1)) / Math.max(1, move.totalFrames - move.activeStart - 1);
+        const outAndBack = Math.sin(Math.min(1, progress) * Math.PI);
+        const returning = progress > 0.5;
+        const maxDist = isForward ? 168 : 144;
+        const knifeX = f.x + dir * (30 + outAndBack * maxDist);
+        const knifeY = baseY - 62;
+        emitMiyaKnifeTrail(knifeX, knifeY, dir, isForward, returning);
+        if (sf === move.activeStart) {
+          emitMiyaCloakWind(f.x, baseY - 50, dir, true);
+        }
+        const turnFrame = isForward ? 15 : 13;
+        if (sf === turnFrame) {
+          emitMiyaKnifeTurn(knifeX, knifeY, isForward);
+        }
+      }
+    } else if (!isForward && f.currentSkill === 'atk3') {
+      // 反手 3A：三连砍（5 / 11 / 17 三拍独立爆发）
+      if (sf === 5 || sf === 11 || sf === 17) {
+        const isLast = sf === 17;
+        emitMiyaBladeSlash(
+          f.x + dir * 28,
+          baseY - 64,
+          dir,
+          sf === 11 ? 1.2 : -1.5,
+          sf === 11 ? -1.1 : 0.9,
+          isLast ? 70 : 62,
+          isLast,
+          false,
+        );
+        emitMiyaCloakWind(f.x, baseY - 48, dir, isLast);
+        pushMiyaAfterimage(f.x, f.y, f.z, dir, 7, false);
+      }
+    } else if (isForward && f.currentSkill === 'atk4') {
+      // 正手 4A：十字两连斩
+      if (sf === 7) {
+        emitMiyaBladeSlash(f.x + dir * 28, baseY - 66, dir, -1.7, 0.9, 72, true, true);
+        emitMiyaCloakWind(f.x, baseY - 50, dir, true);
+        pushMiyaAfterimage(f.x, f.y, f.z, dir, 8, true);
+      } else if (sf === 13) {
+        emitMiyaBladeSlash(f.x + dir * 30, baseY - 64, dir, 1.5, -1.2, 76, true, true);
+        emitMiyaCrossBurst(f.x + dir * 64, baseY - 64, dir);
+        pushMiyaAfterimage(f.x, f.y, f.z, dir, 9, true);
+      }
+    } else if ((!isForward && f.currentSkill === 'atk2') || (isForward && f.currentSkill === 'atk3')) {
+      // 反手 2A / 正手 3A 突刺
+      if (sf >= move.activeStart && sf <= move.activeEnd) {
+        emitMiyaThrust(f.x + dir * 22, baseY - 64, dir, isForward ? 104 : 86, isForward, sf === move.activeStart);
+        if (sf === move.activeStart) {
+          pushMiyaAfterimage(f.x, f.y, f.z, dir, 7, isForward);
+          emitMiyaCloakWind(f.x, baseY - 50, dir, isForward);
+        }
+      }
+    } else if (f.currentSkill === 'atk1' || f.currentSkill === 'atk2' || f.currentSkill === 'atk4') {
+      if (sf === move.activeStart) {
+        const isUp = isForward && f.currentSkill === 'atk2';
+        const isDown = (!isForward && f.currentSkill === 'atk4') || (isForward && f.currentSkill === 'atk1');
+        emitMiyaBladeSlash(
+          f.x + dir * 26,
+          baseY - 64,
+          dir,
+          isUp ? 1.3 : -1.6,
+          isUp ? -1.4 : 0.85,
+          isForward ? 68 : 60,
+          isForward,
+          isForward,
+        );
+        emitMiyaCloakWind(f.x, baseY - 48, dir, isForward);
+        if (isDown) {
+          emitMiyaGroundShock(f.x + dir * 56, f.y, dir, isForward);
+        }
+      }
+    }
+  }
+
+  if (miyaFighters.length === 0) return;
+
+  // M45A1 高速穿甲弹：飞行尾迹 + 命中/消散火花爆散
+  const aliveBullets = new Set<number>();
+  for (const p of state.projectiles) {
+    if (!miyaIds.has(p.owner) || p.visual !== 'm45a1_bullet') continue;
+    const py = p.y - p.z;
+    aliveBullets.add(p.id);
+    emitMiyaBulletTrail(p.x, py, p.facing);
+    prevMiyaProjectiles.set(p.id, { x: p.x, y: py, dir: p.facing });
+  }
+  for (const [id, last] of prevMiyaProjectiles) {
+    if (!aliveBullets.has(id)) {
+      emitMiyaBulletImpact(last.x, last.y, last.dir);
+      prevMiyaProjectiles.delete(id);
+    }
+  }
+
+  // 弹反爆发 & 刀刃命中火花同步
+  for (const e of state.effects) {
+    if (seenMiyaEffectIds.has(e.id)) continue;
+    seenMiyaEffectIds.add(e.id);
+    const ey = e.y - e.z;
+    if (e.kind === 'parryFlash') {
+      emitMiyaParryBurst(e.x, ey);
+    } else if (e.kind === 'hitSpark') {
+      const attacker = miyaFighters.find(
+        (m) =>
+          m.state === 'attack' &&
+          m.currentSkill !== 'skill3' &&
+          Math.abs(e.x - m.x) < 220 &&
+          Math.abs(e.y - m.y) < 90,
+      );
+      if (attacker) {
+        const isHeavy =
+          attacker.stance === 'forward' ||
+          attacker.currentSkill === 'atk5' ||
+          attacker.currentSkill === 'airAtk';
+        emitMiyaHitSparks(e.x, ey, attacker.facing, isHeavy);
+      }
+    }
+  }
+  if (seenMiyaEffectIds.size > 600) seenMiyaEffectIds.clear();
+}
+
+/** 未夜深炭黑军装斗篷风压残影（切态/三连砍/十字斩/突刺，轻量 60FPS） */
+function drawMiyaAfterimages(ctx: CanvasRenderingContext2D): void {
+  if (miyaAfterimages.length === 0) return;
+  for (const img of miyaAfterimages) {
+    const t = img.life / img.maxLife;
+    ctx.save();
+    ctx.translate(img.x, img.y - img.z);
+    ctx.scale(img.facing, 1);
+    ctx.globalAlpha = t * 0.36;
+
+    // 飘扬的深炭黑长斗篷剪影
+    ctx.fillStyle = '#2B2E36';
+    ctx.beginPath();
+    ctx.moveTo(-16, -106);
+    ctx.lineTo(14, -104);
+    ctx.lineTo(16, -54);
+    ctx.lineTo(-10, -24);
+    ctx.lineTo(-36, -34);
+    ctx.closePath();
+    ctx.fill();
+
+    // 军帽轮廓剪影
+    ctx.beginPath();
+    ctx.arc(2, -116, 12, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 边缘冷青绿导光勾边
+    ctx.strokeStyle = img.isForward ? 'rgba(230, 242, 232, 0.85)' : 'rgba(155, 184, 159, 0.85)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-36, -34);
+    ctx.lineTo(-16, -106);
+    ctx.lineTo(18, -104);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+}
+
 export type StageThemeId = 'rooftop' | 'courtyard' | 'gym';
 
 export interface RenderOptions {
@@ -835,6 +1158,7 @@ export function renderGame(
   }
   drawTianxiAfterimages(ctx);
   drawChenAfterimages(ctx);
+  drawMiyaAfterimages(ctx);
 
   // 按 Y 轴深度从远到近排序绘制角色、召唤物与飞行道具
   type DrawItem =
@@ -871,10 +1195,11 @@ export function renderGame(
     }
   }
 
-  // 北笙、恬溪与辰动态粒子（画在特效之上、HUD 之下）
+  // 北笙、恬溪、辰与未夜动态粒子（画在特效之上、HUD 之下）
   stepBeishengParticles(state);
   stepTianxiParticles(state);
   stepChenParticles(state);
+  stepMiyaParticles(state);
   drawParticles(ctx);
   drawTianxiScreenFlash(ctx);
   drawChenScreenFlash(ctx);
@@ -1518,30 +1843,56 @@ function drawProjectile(
   ctx.save();
   ctx.translate(p.x, p.y - p.z);
 
-  // 琴吹未夜 M45A1 高速穿甲弹渲染
+  // 琴吹未夜 M45A1 高速穿甲弹（独立实时导光弹道 + 破风尾线 + 炽热弹头）
   if (p.visual === 'm45a1_bullet') {
     const dir = p.facing;
-    // 弹道尾迹
-    const grad = ctx.createLinearGradient(-dir * 42, 0, dir * 10, 0);
-    grad.addColorStop(0, 'rgba(194, 166, 121, 0)');
-    grad.addColorStop(0.65, 'rgba(194, 166, 121, 0.78)');
-    grad.addColorStop(1, '#fef9c3');
-    ctx.strokeStyle = grad;
-    ctx.lineWidth = 4.2;
-    ctx.lineCap = 'round';
+
+    // 1. 外层炽热渐变光晕（lighter 混合）
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const aura = ctx.createRadialGradient(dir * 6, 0, 1, dir * 2, 0, 22);
+    aura.addColorStop(0, 'rgba(255, 255, 255, 0.78)');
+    aura.addColorStop(0.42, 'rgba(254, 240, 138, 0.52)');
+    aura.addColorStop(1, 'rgba(194, 166, 121, 0)');
+    ctx.fillStyle = aura;
     ctx.beginPath();
-    ctx.moveTo(-dir * 42, 0);
-    ctx.lineTo(dir * 8, 0);
+    ctx.ellipse(dir * 2, 0, 24, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 2. 变宽弹道热浪拖尾光带（尾细头饱满）
+    const trailGrad = ctx.createLinearGradient(-dir * 74, 0, dir * 12, 0);
+    trailGrad.addColorStop(0, 'rgba(194, 166, 121, 0)');
+    trailGrad.addColorStop(0.45, 'rgba(194, 166, 121, 0.62)');
+    trailGrad.addColorStop(0.82, 'rgba(254, 240, 138, 0.92)');
+    trailGrad.addColorStop(1, '#FFFFFF');
+    ctx.fillStyle = trailGrad;
+    ctx.beginPath();
+    ctx.moveTo(-dir * 74, 0);
+    ctx.lineTo(dir * 6, -4.4);
+    ctx.lineTo(dir * 14, 0);
+    ctx.lineTo(dir * 6, 4.4);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3. 上下高速破风细线
+    ctx.strokeStyle = 'rgba(254, 249, 195, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-dir * 42, -5.5);
+    ctx.lineTo(dir * 4, -3.5);
+    ctx.moveTo(-dir * 42, 5.5);
+    ctx.lineTo(dir * 4, 3.5);
     ctx.stroke();
 
-    // 弹头高光
+    // 4. 黄铜穿甲弹头 + 炽白高光芯
     ctx.fillStyle = '#C2A679';
     ctx.beginPath();
-    ctx.ellipse(dir * 5, 0, 8, 3.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(dir * 6, 0, 9.5, 3.4, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.ellipse(dir * 7, 0, 4, 1.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(dir * 8, 0, 5.5, 1.9, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
     return;
@@ -2072,58 +2423,132 @@ function drawForegroundEffect(
     ctx.stroke();
     ctx.setLineDash([]);
   } else if (e.kind === 'parryFlash') {
-    // 琴吹未夜 2 技能强化招架弹反闪光（青绿菱形十字 + 扩散环）
+    // 琴吹未夜 2 技能强化招架弹反局部爆发（多层渐变辉光 + 双冲击波环 + 菱形刃框 + 锐利四芒十字，无全屏闪）
     ctx.translate(e.x, e.y - e.z);
-    ctx.globalAlpha = ratio;
     const expand = 1 - ratio;
-    ctx.strokeStyle = e.color;
-    ctx.lineWidth = 5 * ratio + 2;
+
+    // 1. 局部冷青绿+纯白渐变爆发辉光
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const burstR = 46 + expand * 78;
+    const burstGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, burstR);
+    burstGrad.addColorStop(0, `rgba(255, 255, 255, ${(ratio * 0.95).toFixed(3)})`);
+    burstGrad.addColorStop(0.35, `rgba(199, 222, 201, ${(ratio * 0.72).toFixed(3)})`);
+    burstGrad.addColorStop(0.7, `rgba(155, 184, 159, ${(ratio * 0.35).toFixed(3)})`);
+    burstGrad.addColorStop(1, 'rgba(155, 184, 159, 0)');
+    ctx.fillStyle = burstGrad;
     ctx.beginPath();
-    ctx.arc(0, 0, 26 + expand * 74, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 4 * ratio + 1;
-    const arm = 36 + expand * 52;
-    ctx.beginPath();
-    ctx.moveTo(-arm, 0);
-    ctx.lineTo(arm, 0);
-    ctx.moveTo(0, -arm);
-    ctx.lineTo(0, arm);
-    ctx.stroke();
-  } else if (e.kind === 'muzzleFlash') {
-    // 琴吹未夜 M45A1 枪口焰
-    ctx.translate(e.x, e.y - e.z);
-    ctx.scale(e.facing ?? 1, 1);
-    ctx.globalAlpha = ratio;
-    ctx.fillStyle = '#fef08a';
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(26 * ratio + 8, -9 * ratio);
-    ctx.lineTo(14 * ratio + 4, 0);
-    ctx.lineTo(26 * ratio + 8, 9 * ratio);
-    ctx.closePath();
+    ctx.arc(0, 0, burstR, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(6, 0, 5 * ratio + 2, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (e.kind === 'bladeSlash') {
-    // 琴吹未夜短刀切态 / 弹反 / 二段斩击刀光
-    ctx.translate(e.x, e.y - e.z);
-    ctx.scale(e.facing ?? 1, 1);
+    ctx.restore();
+
+    // 2. 双层错峰扩散冲击波环
     ctx.globalAlpha = ratio;
     ctx.strokeStyle = e.color;
     ctx.lineWidth = 6 * ratio + 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 26 + expand * 92, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3 * ratio + 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, 14 + expand * 66, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 3. 战术菱形共振框
+    const dia = 24 + expand * 52;
+    ctx.strokeStyle = '#E6F2E8';
+    ctx.lineWidth = 2.6 * ratio + 1;
+    ctx.beginPath();
+    ctx.moveTo(0, -dia);
+    ctx.lineTo(dia, 0);
+    ctx.lineTo(0, dia);
+    ctx.lineTo(-dia, 0);
+    ctx.closePath();
+    ctx.stroke();
+
+    // 4. 锋利变宽四芒十字迸裂闪光（尖锐拉长）
+    const arm = 48 + expand * 76;
+    const w = 8 * ratio + 1.5;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.moveTo(0, -arm);
+    ctx.lineTo(w, -w);
+    ctx.lineTo(arm * 1.15, 0);
+    ctx.lineTo(w, w);
+    ctx.lineTo(0, arm);
+    ctx.lineTo(-w, w);
+    ctx.lineTo(-arm * 1.15, 0);
+    ctx.lineTo(-w, -w);
+    ctx.closePath();
+    ctx.fill();
+  } else if (e.kind === 'muzzleFlash') {
+    // 琴吹未夜 M45A1 三层战术枪口焰（热晕 + 制退侧焰 + 尖锐主焰 + 炽白核心）
+    ctx.translate(e.x, e.y - e.z);
+    ctx.scale(e.facing ?? 1, 1);
+
+    // 1. 外层暖黄热晕（lighter）
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const flashGrad = ctx.createRadialGradient(8, 0, 2, 12, 0, 34 * ratio + 12);
+    flashGrad.addColorStop(0, `rgba(255, 255, 255, ${ratio.toFixed(3)})`);
+    flashGrad.addColorStop(0.45, `rgba(254, 240, 138, ${(ratio * 0.78).toFixed(3)})`);
+    flashGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    ctx.fillStyle = flashGrad;
+    ctx.beginPath();
+    ctx.arc(10, 0, 34 * ratio + 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 2. 多瓣尖锐枪口焰（前喷主锥 + 上下侧喷制退焰）
+    ctx.globalAlpha = ratio;
+    ctx.fillStyle = '#FEF08A';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(14 * ratio + 5, -16 * ratio - 4);
+    ctx.lineTo(12 * ratio + 4, -4 * ratio);
+    ctx.lineTo(44 * ratio + 12, 0);
+    ctx.lineTo(12 * ratio + 4, 4 * ratio);
+    ctx.lineTo(14 * ratio + 5, 16 * ratio + 4);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3. 炽白高光内核
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.ellipse(10 * ratio + 4, 0, 14 * ratio + 4, 4.5 * ratio + 1.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (e.kind === 'bladeSlash') {
+    // 琴吹未夜短刀切态 / 弹反 / 二段斩击实时导光弧带
+    ctx.translate(e.x, e.y - e.z);
+    ctx.scale(e.facing ?? 1, 1);
+
+    // 1. 外层青绿导光辉晕
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const slashGrad = ctx.createLinearGradient(-32, -40, 42, 34);
+    slashGrad.addColorStop(0, 'rgba(155, 184, 159, 0)');
+    slashGrad.addColorStop(0.45, `rgba(155, 184, 159, ${(ratio * 0.85).toFixed(3)})`);
+    slashGrad.addColorStop(0.85, `rgba(230, 242, 232, ${(ratio * 0.95).toFixed(3)})`);
+    slashGrad.addColorStop(1, `rgba(255, 255, 255, ${ratio.toFixed(3)})`);
+    ctx.fillStyle = slashGrad;
+    ctx.beginPath();
+    ctx.moveTo(-30, -38);
+    ctx.quadraticCurveTo(28, -10, 42, 32);
+    ctx.quadraticCurveTo(14, 2, -30, -38);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // 2. 锋利纯白导光内芯
+    ctx.globalAlpha = ratio;
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3.2 * ratio + 1;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(-26, -34);
-    ctx.quadraticCurveTo(22, -4, 34, 28);
-    ctx.stroke();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2.5 * ratio + 1;
-    ctx.beginPath();
-    ctx.moveTo(-20, -28);
-    ctx.quadraticCurveTo(18, -2, 28, 22);
+    ctx.moveTo(-22, -30);
+    ctx.quadraticCurveTo(22, -4, 36, 26);
     ctx.stroke();
   } else if (e.kind === 'guardBreakBurst' || e.kind === 'yellowGuard') {
     ctx.translate(e.x, e.y - e.z);

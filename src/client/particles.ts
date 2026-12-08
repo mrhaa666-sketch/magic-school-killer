@@ -3,7 +3,7 @@
  * 固定粒子池上限，超限时覆盖最旧粒子；每个游戏帧最多更新一次。
  */
 
-type ParticleShape = 'dot' | 'streak' | 'ring' | 'shard' | 'star' | 'note' | 'petal' | 'mist';
+type ParticleShape = 'dot' | 'streak' | 'ring' | 'shard' | 'star' | 'note' | 'petal' | 'mist' | 'casing' | 'diamond';
 
 interface Particle {
   shape: ParticleShape;
@@ -174,7 +174,7 @@ export function drawParticles(ctx: CanvasRenderingContext2D): void {
       ctx.fill();
       ctx.restore();
     } else if (p.shape === 'mist') {
-      // 灵猫白雾（双层柔化圆团，轻量 60FPS）
+      // 灵猫白雾 / 战术硝烟（双层柔化圆团，轻量 60FPS）
       const r = Math.max(2, size);
       const baseAlpha = ctx.globalAlpha;
       ctx.fillStyle = p.color;
@@ -186,6 +186,34 @@ export function drawParticles(ctx: CanvasRenderingContext2D): void {
       ctx.beginPath();
       ctx.arc(p.x, p.y, r * 0.75, 0, Math.PI * 2);
       ctx.fill();
+    } else if (p.shape === 'casing') {
+      // 旋转黄铜弹壳（M45A1 .45 ACP 抛壳）
+      const s = Math.max(2.2, size);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-s * 0.85, -s * 0.36, s * 1.7, s * 0.72);
+      ctx.fillStyle = '#FEF9C3';
+      ctx.fillRect(-s * 0.65, -s * 0.28, s * 1.2, s * 0.22);
+      ctx.fillStyle = '#78623E';
+      ctx.fillRect(s * 0.55, -s * 0.36, s * 0.32, s * 0.72);
+      ctx.restore();
+    } else if (p.shape === 'diamond') {
+      // 现代二次元锐利菱形刃屑 / 战术微光
+      const s = Math.max(1.4, size);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.moveTo(s * 1.35, 0);
+      ctx.lineTo(0, -s * 0.48);
+      ctx.lineTo(-s * 1.35, 0);
+      ctx.lineTo(0, s * 0.48);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     } else {
       ctx.save();
       ctx.translate(p.x, p.y);
@@ -1293,4 +1321,767 @@ export function emitChenClawsReform(leftX: number, leftY: number, rightX: number
       });
     }
   }
+}
+
+// ───────────── 琴吹 未夜（miya）专属粒子发射器（冷峻战术刀枪 + 深炭黑斗篷风压）─────────────
+
+export const MIYA_CLOAK = '#2B2E36';
+export const MIYA_CLOAK_EDGE = '#475569';
+export const MIYA_MINT = '#9BB89F';
+export const MIYA_MINT_BRIGHT = '#C7DEC9';
+export const MIYA_MINT_CORE = '#E6F2E8';
+export const MIYA_WHITE = '#FFFFFF';
+export const MIYA_BRASS = '#C2A679';
+export const MIYA_MUZZLE = '#FEF08A';
+export const MIYA_EMBER = '#F59E0B';
+export const MIYA_SMOKE = '#94A3B8';
+
+const MIYA_BLADE_PALETTE = [MIYA_MINT, MIYA_MINT_BRIGHT, MIYA_MINT_CORE, MIYA_WHITE];
+const pickMiyaBlade = (): string => MIYA_BLADE_PALETTE[(Math.random() * MIYA_BLADE_PALETTE.length) | 0];
+
+/** 短刀斩击沿弧线抛洒的冷青绿刃屑与细锐切风线。 */
+export function emitMiyaBladeSlash(
+  cx: number,
+  cy: number,
+  dir: number,
+  angleStart: number,
+  angleEnd: number,
+  radius: number,
+  heavy = false,
+  isForward = false,
+): void {
+  const count = heavy ? 11 : 6;
+  for (let i = 0; i < count; i++) {
+    const t = i / Math.max(1, count - 1);
+    const localAng = angleStart + (angleEnd - angleStart) * t + rand(-0.12, 0.12);
+    const r = radius + rand(-10, 10);
+    const ox = Math.cos(localAng) * r * dir;
+    const oy = Math.sin(localAng) * r * 0.82;
+    const tangAng = localAng + (angleEnd >= angleStart ? Math.PI * 0.5 : -Math.PI * 0.5);
+    const speed = rand(heavy ? 3.2 : 2.1, heavy ? 7.4 : 5.2);
+    const shape: ParticleShape = i % 3 === 0 ? 'diamond' : i % 3 === 1 ? 'streak' : 'shard';
+    spawn({
+      shape,
+      x: cx + ox,
+      y: cy + oy,
+      vx: Math.cos(tangAng) * speed * dir + dir * rand(0.6, 2.0),
+      vy: Math.sin(tangAng) * speed * 0.8 + rand(-0.8, 0.8),
+      gravity: shape === 'shard' ? 0.14 : 0.02,
+      drag: 0.9,
+      life: rand(heavy ? 12 : 9, heavy ? 22 : 16),
+      size0:
+        shape === 'diamond'
+          ? rand(isForward ? 3.8 : 2.8, heavy ? 6.6 : 4.8)
+          : shape === 'streak'
+            ? rand(isForward ? 2.4 : 1.7, heavy ? 3.8 : 2.8)
+            : rand(2.2, 4.2),
+      size1: 0.4,
+      color: i % 4 === 0 ? MIYA_WHITE : isForward && i % 3 === 2 ? MIYA_MINT_CORE : pickMiyaBlade(),
+      alpha: heavy ? 0.92 : 0.82,
+      rot: tangAng * dir,
+      spin: rand(-0.22, 0.22),
+    });
+  }
+}
+
+/** 突刺 / 凌空疾刺：刀尖前方穿刺风切粒子 + 破风椭圆环。 */
+export function emitMiyaThrust(
+  x: number,
+  y: number,
+  dir: number,
+  length: number,
+  isForward = false,
+  burstRing = false,
+): void {
+  if (burstRing) {
+    spawn({
+      shape: 'ring',
+      x: x + dir * 24,
+      y,
+      life: 11,
+      size0: isForward ? 42 : 32,
+      size1: 6,
+      color: isForward ? MIYA_MINT_CORE : MIYA_MINT,
+      alpha: 0.84,
+      ringAspect: 1.55,
+    });
+  }
+  const n = isForward ? 7 : 5;
+  for (let i = 0; i < n; i++) {
+    const along = rand(6, length);
+    const spread = rand(-14, 14) * (1 - along / Math.max(1, length * 1.25));
+    spawn({
+      shape: i % 2 === 0 ? 'streak' : 'diamond',
+      x: x + dir * along,
+      y: y + spread,
+      vx: dir * rand(5.5, isForward ? 11.5 : 9.2),
+      vy: spread * 0.08 + rand(-0.5, 0.5),
+      drag: 0.88,
+      life: rand(8, 15),
+      size0: i % 2 === 0 ? rand(2.0, isForward ? 3.8 : 2.9) : rand(2.4, 4.4),
+      size1: 0.35,
+      color: i === 0 ? MIYA_WHITE : pickMiyaBlade(),
+      alpha: 0.88,
+      rot: 0,
+    });
+  }
+}
+
+/** 深炭黑军装斗篷风压（切态/挥砍/冲刺/后坐力时从背后扫出冷灰+青绿滚边风线）。 */
+export function emitMiyaCloakWind(x: number, y: number, dir: number, strong = false): void {
+  const n = strong ? 7 : 3;
+  for (let i = 0; i < n; i++) {
+    const isEdge = i % 3 === 0;
+    spawn({
+      shape: isEdge ? 'streak' : 'mist',
+      x: x - dir * rand(6, 26),
+      y: y + rand(-34, 14),
+      vx: -dir * rand(strong ? 2.4 : 1.2, strong ? 5.8 : 3.0),
+      vy: rand(-1.2, 0.6),
+      drag: 0.91,
+      life: rand(10, strong ? 19 : 14),
+      size0: isEdge ? rand(1.6, 2.8) : rand(4.2, strong ? 8.2 : 6.0),
+      size1: isEdge ? 0.3 : 1.2,
+      color: isEdge ? MIYA_MINT : i % 2 === 0 ? MIYA_CLOAK : MIYA_CLOAK_EDGE,
+      alpha: isEdge ? 0.62 : 0.42,
+    });
+  }
+}
+
+/** 下劈 / 重刃落劈 / 正手 1A 贴地风压冲击环与碎尘。 */
+export function emitMiyaGroundShock(x: number, y: number, dir: number, heavy = false): void {
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: heavy ? 16 : 12,
+    size0: heavy ? 78 : 52,
+    size1: 10,
+    color: MIYA_MINT,
+    alpha: heavy ? 0.82 : 0.68,
+    ringAspect: 0.32,
+  });
+  if (heavy) {
+    spawn({
+      shape: 'ring',
+      x,
+      y,
+      life: 12,
+      size0: 54,
+      size1: 8,
+      color: MIYA_WHITE,
+      alpha: 0.72,
+      ringAspect: 0.3,
+    });
+  }
+  const n = heavy ? 10 : 6;
+  for (let i = 0; i < n; i++) {
+    const side = i % 2 === 0 ? 1 : -1;
+    spawn({
+      shape: i % 3 === 0 ? 'shard' : 'streak',
+      x: x + rand(-18, 18),
+      y: y + rand(-4, 4),
+      vx: (side * rand(1.8, heavy ? 5.6 : 3.8) + dir * 1.4),
+      vy: -rand(1.6, heavy ? 4.8 : 3.0),
+      gravity: 0.22,
+      drag: 0.92,
+      life: rand(12, 22),
+      size0: rand(2.2, heavy ? 4.4 : 3.2),
+      size1: 0.4,
+      color: i % 2 === 0 ? MIYA_MINT_BRIGHT : MIYA_CLOAK_EDGE,
+      alpha: 0.78,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.24, 0.24),
+    });
+  }
+}
+
+/** 5A 往返飞刀飞行拖尾（反手旋转风刃微粒 / 正手高速直线破空风切）。 */
+export function emitMiyaKnifeTrail(
+  x: number,
+  y: number,
+  dir: number,
+  isForward: boolean,
+  returning: boolean,
+): void {
+  const moveDir = returning ? -dir : dir;
+  if (isForward) {
+    // 正手：高速直线寒光拖尾与破风粒子
+    for (let i = 0; i < 3; i++) {
+      spawn({
+        shape: i === 0 ? 'streak' : 'diamond',
+        x: x - moveDir * rand(4, 18),
+        y: y + rand(-9, 9),
+        vx: -moveDir * rand(2.2, 5.2),
+        vy: rand(-0.4, 0.4),
+        drag: 0.88,
+        life: rand(8, 14),
+        size0: i === 0 ? rand(2.2, 3.6) : rand(2.4, 4.2),
+        size1: 0.35,
+        color: i === 0 ? MIYA_WHITE : pickMiyaBlade(),
+        alpha: 0.86,
+        rot: 0,
+      });
+    }
+  } else {
+    // 反手：旋转风刃切向抛洒青绿微粒
+    const a = rand(0, Math.PI * 2);
+    for (let i = 0; i < 3; i++) {
+      const ang = a + (i * Math.PI * 2) / 3;
+      spawn({
+        shape: i === 0 ? 'diamond' : 'streak',
+        x: x + Math.cos(ang) * 16,
+        y: y + Math.sin(ang) * 16,
+        vx: -Math.sin(ang) * 3.4 - moveDir * 1.4,
+        vy: Math.cos(ang) * 3.4,
+        drag: 0.89,
+        life: rand(9, 15),
+        size0: rand(2.0, 3.6),
+        size1: 0.4,
+        color: i === 0 ? MIYA_WHITE : MIYA_MINT,
+        alpha: 0.84,
+        rot: ang,
+        spin: 0.25,
+      });
+    }
+  }
+}
+
+/** 5A 往返飞刀最远端折返点：寒光菱形闪 + 折返风压环。 */
+export function emitMiyaKnifeTurn(x: number, y: number, isForward: boolean): void {
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 12,
+    size0: isForward ? 48 : 38,
+    size1: 6,
+    color: MIYA_MINT_BRIGHT,
+    alpha: 0.88,
+    ringAspect: 0.92,
+  });
+  spawn({
+    shape: 'star',
+    x,
+    y,
+    life: 10,
+    size0: isForward ? 18 : 14,
+    size1: 2,
+    color: MIYA_WHITE,
+    alpha: 0.95,
+    rot: Math.PI * 0.25,
+    spin: 0.14,
+  });
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + rand(-0.15, 0.15);
+    const s = rand(2.4, isForward ? 6.2 : 4.8);
+    spawn({
+      shape: i % 2 === 0 ? 'diamond' : 'streak',
+      x,
+      y,
+      vx: Math.cos(a) * s,
+      vy: Math.sin(a) * s,
+      drag: 0.88,
+      life: rand(10, 17),
+      size0: rand(2.6, 4.6),
+      size1: 0.4,
+      color: i % 3 === 0 ? MIYA_WHITE : MIYA_MINT,
+      alpha: 0.88,
+      rot: a,
+    });
+  }
+}
+
+/** 正手 4A 十字两连斩交错爆点：四芒星寒光 + 冲击环 + 金属火星。 */
+export function emitMiyaCrossBurst(x: number, y: number, dir: number): void {
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 14,
+    size0: 66,
+    size1: 10,
+    color: MIYA_MINT,
+    alpha: 0.9,
+    ringAspect: 0.95,
+  });
+  spawn({
+    shape: 'star',
+    x,
+    y,
+    life: 12,
+    size0: 22,
+    size1: 3,
+    color: MIYA_WHITE,
+    alpha: 0.96,
+    rot: Math.PI * 0.25,
+    spin: 0.08,
+  });
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2 + rand(-0.18, 0.18);
+    const s = rand(3.2, 8.2);
+    spawn({
+      shape: i % 3 === 0 ? 'diamond' : i % 3 === 1 ? 'streak' : 'shard',
+      x,
+      y,
+      vx: Math.cos(a) * s + dir * 1.2,
+      vy: Math.sin(a) * s,
+      gravity: i % 3 === 2 ? 0.14 : 0.02,
+      drag: 0.9,
+      life: rand(12, 22),
+      size0: rand(2.4, 5.0),
+      size1: 0.4,
+      color: i % 3 === 0 ? MIYA_WHITE : pickMiyaBlade(),
+      alpha: 0.92,
+      rot: a,
+      spin: rand(-0.25, 0.25),
+    });
+  }
+}
+
+/** 1 技能正反手切换：手腕刀刃寒光四芒闪 + 斗篷风压鼓散。 */
+export function emitMiyaStanceSwitch(x: number, y: number, dir: number, toForward: boolean): void {
+  const handX = x + dir * 24;
+  const handY = y - 62;
+  spawn({
+    shape: 'star',
+    x: handX,
+    y: handY,
+    life: 11,
+    size0: toForward ? 19 : 16,
+    size1: 2,
+    color: MIYA_WHITE,
+    alpha: 0.96,
+    rot: toForward ? 0 : Math.PI * 0.25,
+    spin: dir * 0.24,
+  });
+  spawn({
+    shape: 'ring',
+    x: handX,
+    y: handY,
+    life: 11,
+    size0: 38,
+    size1: 6,
+    color: toForward ? MIYA_MINT_CORE : MIYA_MINT,
+    alpha: 0.84,
+    ringAspect: 0.92,
+  });
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const s = rand(2.0, 4.8);
+    spawn({
+      shape: i % 2 === 0 ? 'diamond' : 'streak',
+      x: handX,
+      y: handY,
+      vx: Math.cos(a) * s,
+      vy: Math.sin(a) * s,
+      drag: 0.88,
+      life: rand(9, 15),
+      size0: rand(2.2, 4.0),
+      size1: 0.35,
+      color: i % 2 === 0 ? MIYA_WHITE : MIYA_MINT,
+      alpha: 0.85,
+      rot: a,
+    });
+  }
+  emitMiyaCloakWind(x, y - 50, dir, true);
+}
+
+/** 2 技能 1.0s 强化招架架势期间：刀身前青绿战术警戒微粒呼吸。 */
+export function emitMiyaParryAura(x: number, y: number, dir: number): void {
+  const a = rand(-Math.PI * 0.58, Math.PI * 0.58);
+  const r = rand(30, 46);
+  spawn({
+    shape: Math.random() < 0.6 ? 'diamond' : 'dot',
+    x: x + dir * (16 + Math.cos(a) * r),
+    y: y - 62 + Math.sin(a) * r,
+    vx: dir * rand(0.2, 0.8),
+    vy: -rand(0.5, 1.4),
+    drag: 0.95,
+    life: rand(12, 20),
+    size0: rand(2.4, 4.2),
+    size1: 0.4,
+    color: Math.random() < 0.4 ? MIYA_WHITE : MIYA_MINT_BRIGHT,
+    alpha: 0.82,
+    rot: a,
+  });
+}
+
+/** 2 技能弹反成功瞬间：未夜身前局部高张力迸裂（双环冲击波 + 金属火星 + 菱形刀芒，无全屏闪）。 */
+export function emitMiyaParryBurst(x: number, y: number): void {
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 15,
+    size0: 112,
+    size1: 16,
+    color: MIYA_MINT,
+    alpha: 0.96,
+    ringAspect: 0.95,
+  });
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 11,
+    size0: 76,
+    size1: 10,
+    color: MIYA_WHITE,
+    alpha: 0.95,
+    ringAspect: 0.95,
+  });
+  spawn({
+    shape: 'star',
+    x,
+    y,
+    life: 14,
+    size0: 32,
+    size1: 4,
+    color: MIYA_WHITE,
+    alpha: 1,
+    rot: 0,
+    spin: 0.08,
+  });
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2 + rand(-0.14, 0.14);
+    const s = rand(4.0, 11.2);
+    const shape: ParticleShape = i % 3 === 0 ? 'streak' : i % 3 === 1 ? 'diamond' : 'shard';
+    spawn({
+      shape,
+      x: x + rand(-8, 8),
+      y: y + rand(-8, 8),
+      vx: Math.cos(a) * s,
+      vy: Math.sin(a) * s,
+      gravity: shape === 'shard' ? 0.16 : 0.03,
+      drag: 0.91,
+      life: rand(14, 26),
+      size0: shape === 'streak' ? rand(2.5, 4.2) : rand(3.2, 6.2),
+      size1: 0.45,
+      color: i % 4 === 0 ? MIYA_WHITE : i % 4 === 1 ? MIYA_MUZZLE : pickMiyaBlade(),
+      alpha: 0.96,
+      rot: a,
+      spin: rand(-0.28, 0.28),
+    });
+  }
+}
+
+/** 2 技能 1.0s 未触发弹反进入 18 帧空招收刀硬直：警戒碎散微尘与熄灭青绿碎屑。 */
+export function emitMiyaParryWhiff(x: number, y: number, dir: number): void {
+  const cx = x + dir * 24;
+  const cy = y - 62;
+  for (let i = 0; i < 9; i++) {
+    const a = rand(-Math.PI * 0.55, Math.PI * 0.55);
+    spawn({
+      shape: i % 2 === 0 ? 'diamond' : 'mist',
+      x: cx + dir * Math.cos(a) * 28,
+      y: cy + Math.sin(a) * 28,
+      vx: -dir * rand(0.6, 2.2),
+      vy: rand(0.4, 1.8),
+      gravity: 0.04,
+      drag: 0.94,
+      life: rand(14, 24),
+      size0: i % 2 === 0 ? rand(2.2, 3.6) : rand(4.5, 7.5),
+      size1: 0.4,
+      color: i % 2 === 0 ? MIYA_MINT : MIYA_CLOAK_EDGE,
+      alpha: i % 2 === 0 ? 0.62 : 0.36,
+      rot: a,
+    });
+  }
+}
+
+/** 3 技能 M45A1 上膛：拉套筒金属反光 + 弹匣微粒；若消耗额外能量则触发青绿充能丝线汇聚枪身。 */
+export function emitMiyaGunReload(
+  x: number,
+  y: number,
+  dir: number,
+  phase: 'rack' | 'charge',
+  consumedBonus = 0,
+): void {
+  const gx = x + dir * 26;
+  const gy = y - 70;
+  if (phase === 'rack') {
+    spawn({
+      shape: 'star',
+      x: gx,
+      y: gy,
+      life: 10,
+      size0: 15,
+      size1: 2,
+      color: MIYA_WHITE,
+      alpha: 0.95,
+      rot: 0,
+      spin: 0.16,
+    });
+    for (let i = 0; i < 6; i++) {
+      const a = rand(0, Math.PI * 2);
+      const s = rand(1.4, 3.8);
+      spawn({
+        shape: 'streak',
+        x: gx,
+        y: gy,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s - 0.6,
+        gravity: 0.12,
+        drag: 0.9,
+        life: rand(9, 15),
+        size0: rand(1.6, 2.8),
+        size1: 0.3,
+        color: i % 2 === 0 ? MIYA_MUZZLE : MIYA_BRASS,
+        alpha: 0.88,
+      });
+    }
+  } else if (consumedBonus > 0) {
+    const count = 4 + consumedBonus * 2;
+    const life = 11;
+    for (let i = 0; i < count; i++) {
+      const a = rand(0, Math.PI * 2);
+      const dist = rand(38, 72);
+      spawn({
+        shape: i % 2 === 0 ? 'streak' : 'diamond',
+        x: gx + Math.cos(a) * dist,
+        y: gy + Math.sin(a) * dist,
+        vx: (-Math.cos(a) * dist) / life,
+        vy: (-Math.sin(a) * dist) / life,
+        drag: 1,
+        life,
+        size0: rand(2.2, 4.0),
+        size1: 0.8,
+        color: i % 3 === 0 ? MIYA_WHITE : MIYA_MINT_BRIGHT,
+        alpha: 0.9,
+        rot: a,
+      });
+    }
+  }
+}
+
+/** 3 技能 M45A1 点射瞬间：旋转黄铜抛壳 + 枪口炽热火星 + 轻硝烟。 */
+export function emitMiyaGunShot(x: number, y: number, dir: number): void {
+  // 1. 抛出旋转黄铜弹壳（向右后上方抛物线飞出）
+  spawn({
+    shape: 'casing',
+    x: x - dir * 14,
+    y: y - 4,
+    vx: -dir * rand(2.6, 4.6),
+    vy: -rand(4.2, 6.2),
+    gravity: 0.32,
+    drag: 0.985,
+    life: 32,
+    size0: 4.2,
+    size1: 3.8,
+    color: MIYA_BRASS,
+    alpha: 0.96,
+    rot: rand(0, Math.PI),
+    spin: -dir * rand(0.32, 0.52),
+  });
+  // 2. 枪口轻硝烟（2~3 缕淡灰烟雾向斜上方漂散）
+  for (let i = 0; i < 3; i++) {
+    spawn({
+      shape: 'mist',
+      x: x + dir * rand(4, 14),
+      y: y + rand(-4, 4),
+      vx: dir * rand(1.2, 3.0),
+      vy: -rand(0.6, 1.8),
+      gravity: -0.02,
+      drag: 0.93,
+      life: rand(16, 26),
+      size0: rand(5.5, 9.5),
+      size1: 1.5,
+      color: i === 0 ? '#CBD5E1' : MIYA_SMOKE,
+      alpha: 0.42,
+    });
+  }
+  // 3. 枪口前喷炽热火药星屑
+  for (let i = 0; i < 8; i++) {
+    const spread = rand(-0.42, 0.42);
+    const speed = rand(4.5, 9.8);
+    spawn({
+      shape: i % 3 === 0 ? 'dot' : 'streak',
+      x: x + dir * 6,
+      y: y + rand(-3, 3),
+      vx: Math.cos(spread) * speed * dir,
+      vy: Math.sin(spread) * speed,
+      gravity: 0.08,
+      drag: 0.87,
+      life: rand(7, 14),
+      size0: rand(1.8, 3.2),
+      size1: 0.3,
+      color: i % 3 === 0 ? MIYA_WHITE : i % 2 === 0 ? MIYA_MUZZLE : MIYA_EMBER,
+      alpha: 0.95,
+    });
+  }
+}
+
+/** M45A1 高速穿甲弹飞行尾迹（炽热微粒 + 极轻弹道硝烟）。 */
+export function emitMiyaBulletTrail(x: number, y: number, dir: number): void {
+  spawn({
+    shape: 'streak',
+    x: x - dir * rand(4, 14),
+    y: y + rand(-3, 3),
+    vx: -dir * rand(1.8, 4.2),
+    vy: rand(-0.4, 0.4),
+    drag: 0.88,
+    life: rand(6, 11),
+    size0: rand(1.6, 2.6),
+    size1: 0.3,
+    color: Math.random() < 0.45 ? MIYA_MUZZLE : MIYA_BRASS,
+    alpha: 0.82,
+  });
+  if (Math.random() < 0.45) {
+    spawn({
+      shape: 'mist',
+      x: x - dir * 10,
+      y: y + rand(-2, 2),
+      vx: -dir * 0.6,
+      vy: -rand(0.15, 0.55),
+      drag: 0.95,
+      life: rand(10, 16),
+      size0: rand(3.2, 5.2),
+      size1: 0.8,
+      color: MIYA_SMOKE,
+      alpha: 0.28,
+    });
+  }
+}
+
+/** M45A1 子弹命中/消散：金属穿甲火花爆散 + 小型炽热冲击环 + 轻硝烟。 */
+export function emitMiyaBulletImpact(x: number, y: number, dir: number): void {
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 10,
+    size0: 36,
+    size1: 6,
+    color: MIYA_MUZZLE,
+    alpha: 0.86,
+    ringAspect: 0.95,
+  });
+  for (let i = 0; i < 12; i++) {
+    const a = rand(-Math.PI * 0.85, Math.PI * 0.85) + (dir > 0 ? Math.PI : 0);
+    const s = rand(3.0, 8.2);
+    spawn({
+      shape: i % 3 === 0 ? 'shard' : 'streak',
+      x,
+      y,
+      vx: Math.cos(a) * s,
+      vy: Math.sin(a) * s - 0.8,
+      gravity: 0.16,
+      drag: 0.9,
+      life: rand(10, 19),
+      size0: rand(2.0, 3.8),
+      size1: 0.35,
+      color: i % 3 === 0 ? MIYA_WHITE : i % 2 === 0 ? MIYA_MUZZLE : MIYA_EMBER,
+      alpha: 0.95,
+      rot: a,
+    });
+  }
+  for (let i = 0; i < 2; i++) {
+    spawn({
+      shape: 'mist',
+      x: x + rand(-6, 6),
+      y: y + rand(-6, 6),
+      vx: -dir * rand(0.6, 1.8),
+      vy: -rand(0.6, 1.4),
+      drag: 0.93,
+      life: rand(14, 22),
+      size0: rand(6, 10),
+      size1: 1.5,
+      color: MIYA_SMOKE,
+      alpha: 0.38,
+    });
+  }
+}
+
+/** 未夜刀刃命中反馈火花（与实时刀光和打击顿挫对齐）。 */
+export function emitMiyaHitSparks(x: number, y: number, dir: number, heavy = false): void {
+  const n = heavy ? 12 : 7;
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: heavy ? 11 : 8,
+    size0: heavy ? 46 : 30,
+    size1: 6,
+    color: MIYA_MINT_BRIGHT,
+    alpha: 0.82,
+    ringAspect: 0.92,
+  });
+  for (let i = 0; i < n; i++) {
+    const a = rand(-1.2, 1.2) + (dir > 0 ? 0 : Math.PI);
+    const s = rand(heavy ? 3.8 : 2.6, heavy ? 8.8 : 6.2);
+    spawn({
+      shape: i % 2 === 0 ? 'streak' : 'diamond',
+      x,
+      y,
+      vx: Math.cos(a) * s,
+      vy: Math.sin(a) * s - 0.5,
+      gravity: 0.08,
+      drag: 0.89,
+      life: rand(9, heavy ? 18 : 14),
+      size0: rand(2.2, heavy ? 4.4 : 3.2),
+      size1: 0.35,
+      color: i % 3 === 0 ? MIYA_WHITE : pickMiyaBlade(),
+      alpha: 0.94,
+      rot: a,
+    });
+  }
+}
+
+/** 被动·获得额外能量（+1 ~ 满 3 点）瞬间的青绿星芒回流收束。 */
+export function emitMiyaBonusEnergyGain(x: number, y: number, stacks: number): void {
+  const cy = y - 66;
+  spawn({
+    shape: 'ring',
+    x,
+    y: cy,
+    life: 14,
+    size0: 14,
+    size1: 58 + stacks * 8,
+    color: stacks >= 3 ? MIYA_WHITE : MIYA_MINT_BRIGHT,
+    alpha: 0.88,
+    ringAspect: 0.92,
+  });
+  const count = 6 + stacks * 2;
+  const life = 13;
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2 + rand(-0.2, 0.2);
+    const dist = rand(46, 78);
+    spawn({
+      shape: i % 2 === 0 ? 'star' : 'diamond',
+      x: x + Math.cos(a) * dist,
+      y: cy + Math.sin(a) * dist,
+      vx: (-Math.cos(a) * dist) / life,
+      vy: (-Math.sin(a) * dist) / life,
+      drag: 1,
+      life,
+      size0: rand(3.2, 5.6),
+      size1: 1.0,
+      color: i % 3 === 0 ? MIYA_WHITE : MIYA_MINT_BRIGHT,
+      alpha: 0.94,
+      rot: a,
+      spin: 0.16,
+    });
+  }
+}
+
+/** 持有额外能量时的低调身周呼吸微光（按 1~3 点稀疏发射，不糊屏）。 */
+export function emitMiyaBonusEnergyAmbient(x: number, y: number, stacks: number): void {
+  const a = rand(0, Math.PI * 2);
+  const r = rand(18, 32);
+  spawn({
+    shape: stacks >= 3 ? 'star' : 'diamond',
+    x: x + Math.cos(a) * r,
+    y: y - 58 + Math.sin(a) * r * 0.7,
+    vx: rand(-0.25, 0.25),
+    vy: -rand(0.45, 1.15),
+    drag: 0.96,
+    life: rand(14, 22),
+    size0: stacks >= 3 ? rand(3.0, 4.6) : rand(2.2, 3.4),
+    size1: 0.4,
+    color: stacks >= 3 && Math.random() < 0.45 ? MIYA_WHITE : MIYA_MINT,
+    alpha: 0.68,
+    rot: a,
+    spin: 0.1,
+  });
 }
