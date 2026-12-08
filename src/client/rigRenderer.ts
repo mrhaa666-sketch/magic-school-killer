@@ -92,6 +92,37 @@ function getPalette(f: Fighter) {
       isTianxi: false,
       isChen: false,
       isMiya: true,
+      isMaomao: false,
+      maomaoDomain: false,
+    };
+  }
+  if (f.config.visualStyle === 'maomao') {
+    const domainOn = f.domainFrames > 0;
+    return {
+      hair: '#E99E64', // 橘金毛茸茸短发
+      hairDark: '#C97B46',
+      hairHi: '#FBD2A6',
+      eye: '#5B9BD5', // 清澈天蓝眼眸
+      skin: '#FCECE4',
+      skinShade: '#E8CDC2',
+      blazer: '#E8BE5A', // 鹅黄短款拉链外套
+      blazerDark: '#C99B3B',
+      piping: domainOn ? '#F472B6' : '#F5EFE2', // 常态米白罗纹 / 领域星云彩光点缀
+      vest: '#E8BE5A',
+      shirt: '#FAF8F5', // 白色内搭
+      tie: domainOn ? '#38BDF8' : '#FACC15', // 胸口五角星拉链坠（常态金 / 领域彩）
+      tieStripe: '#FEF08A',
+      pants: '#F5F0E6', // 米白中筒袜
+      pantsDark: '#DFD6C7',
+      skirt: '#E2B652', // 鹅黄百褶裙
+      bow: '#F4D4A8', // 猫耳内侧绒毛
+      shoe: '#7C4D30', // 棕色玛丽珍皮鞋
+      isBeisheng: false,
+      isTianxi: false,
+      isChen: false,
+      isMiya: false,
+      isMaomao: true,
+      maomaoDomain: domainOn,
     };
   }
   if (f.config.visualStyle === 'chen') {
@@ -118,6 +149,8 @@ function getPalette(f: Fighter) {
       isTianxi: false,
       isChen: true,
       isMiya: false,
+      isMaomao: false,
+      maomaoDomain: false,
     };
   }
   if (f.config.visualStyle === 'tianxi') {
@@ -144,6 +177,8 @@ function getPalette(f: Fighter) {
       isTianxi: true,
       isChen: false,
       isMiya: false,
+      isMaomao: false,
+      maomaoDomain: false,
     };
   }
   if (f.config.visualStyle === 'beisheng') {
@@ -170,6 +205,8 @@ function getPalette(f: Fighter) {
       isTianxi: false,
       isChen: false,
       isMiya: false,
+      isMaomao: false,
+      maomaoDomain: false,
     };
   }
   return {
@@ -195,6 +232,8 @@ function getPalette(f: Fighter) {
     isTianxi: false,
     isChen: false,
     isMiya: false,
+    isMaomao: false,
+    maomaoDomain: false,
   };
 }
 
@@ -491,12 +530,150 @@ function enhanceMiyaPose(p: RigPose, f: Fighter, state: GameState): RigPose {
   return q;
 }
 
+/** 朝凪猫猫专属动作张力后处理：哈气吐星前倾回弹、4A 蓄力呼吸膨大、2 技双臂召星、领域微浮空 */
+function enhanceMaomaoPose(p: RigPose, f: Fighter, state: GameState): RigPose {
+  const gf = state.frame;
+  const domainOn = f.domainFrames > 0;
+  const q: RigPose = { ...p };
+
+  // 元气轻盈姿态放大 + 头部反向滞后（橘金发梢与猫耳跟随感）
+  q.bodyLean = p.bodyLean * 1.18;
+  q.backHip = p.backHip * 1.1;
+  q.frontHip = p.frontHip * 1.1;
+  q.backShoulder = p.backShoulder * 1.12;
+  q.frontShoulder = p.frontShoulder * 1.12;
+  q.headTilt = p.headTilt - p.bodyLean * 0.26;
+
+  if (domainOn && f.state !== 'knockdown' && f.state !== 'ko') {
+    // 领域展开期间带星云轻浮感
+    q.rootY -= 4 + Math.sin(gf * 0.14) * 2.5;
+  }
+
+  if (f.state === 'attack' && f.currentSkill) {
+    const sf = f.stateFrame;
+    const sk = f.currentSkill;
+    if (sk === 'atk1' || sk === 'airAtk') {
+      // 轻快前探哈气吐星
+      if (sf < 5) {
+        const t = sf / 5;
+        q.bodyLean -= 6 * DEG * t;
+        q.headTilt -= 8 * DEG * t;
+        q.rootY += 2 * t;
+      } else {
+        const burst = Math.max(0, 1 - (sf - 5) / 8);
+        q.bodyLean += 10 * DEG * burst;
+        q.headTilt += 7 * DEG * burst;
+        q.rootX += 4.5 * burst;
+        q.frontShoulder = 34 * DEG;
+        q.frontElbow = 48 * DEG;
+      }
+    } else if (sk === 'atk2') {
+      // 哈气三连星：5 / 9 / 13 帧三次脉冲前扑
+      const pulse =
+        Math.max(
+          Math.max(0, 1 - Math.abs(sf - 5) / 3),
+          Math.max(0, 1 - Math.abs(sf - 9) / 3),
+          Math.max(0, 1 - Math.abs(sf - 13) / 3),
+        );
+      q.bodyLean += (4 + pulse * 10) * DEG;
+      q.headTilt += pulse * 8 * DEG;
+      q.rootX += pulse * 4;
+      q.backShoulder = -18 * DEG - pulse * 14 * DEG;
+      q.frontShoulder = 28 * DEG + pulse * 18 * DEG;
+      q.frontElbow = 52 * DEG;
+    } else if (sk === 'atk3') {
+      // 螺旋星：蓄势半步前探大口吐出 + 双臂展开保持平衡
+      if (sf < 8) {
+        const t = sf / 8;
+        q.bodyLean -= 9 * DEG * t;
+        q.headTilt -= 10 * DEG * t;
+        q.rootY += 3 * t;
+      } else {
+        const burst = Math.max(0, 1 - (sf - 8) / 11);
+        q.bodyLean += 12 * DEG * burst;
+        q.headTilt += 6 * DEG * burst;
+        q.rootX += 5 * burst;
+        q.backShoulder = -42 * DEG * burst;
+        q.frontShoulder = 46 * DEG * burst;
+      }
+    } else if (sk === 'atk4') {
+      // 4A 蓄力：鼓腮俯身呼吸膨大
+      const breath = Math.sin(sf * 0.45);
+      q.bodyLean = 12 * DEG + breath * 3 * DEG;
+      q.headTilt = 8 * DEG;
+      q.rootY += 4.5 + breath * 1.8;
+      q.backShoulder = -28 * DEG;
+      q.backElbow = 76 * DEG;
+      q.frontShoulder = 18 * DEG;
+      q.frontElbow = 92 * DEG;
+      q.frontKnee += 10 * DEG;
+      q.backKnee += 10 * DEG;
+    } else if (sk === 'atk5') {
+      // 5A 爆裂大星：深吸后仰 -> 第 10 帧猛烈前倾大口吐出 + 后坐回弹
+      if (sf < 10) {
+        const t = sf / 10;
+        q.bodyLean -= 15 * DEG * t;
+        q.headTilt -= 14 * DEG * t;
+        q.rootY += 4 * t;
+        q.backShoulder = -32 * DEG * t;
+        q.frontShoulder = -16 * DEG * t;
+      } else {
+        const burst = Math.max(0, 1 - (sf - 10) / 12);
+        q.bodyLean += 16 * DEG * burst - (1 - burst) * 5 * DEG;
+        q.headTilt += 10 * DEG * burst;
+        q.rootX += 6 * burst - (1 - burst) * 3;
+        q.backShoulder = -52 * DEG * burst;
+        q.frontShoulder = 58 * DEG * burst;
+      }
+    } else if (sk === 'skill1') {
+      // 1 技能流星天降：高举右爪指天召唤
+      q.bodyLean = -6 * DEG;
+      q.headTilt = -10 * DEG;
+      q.frontShoulder = -142 * DEG;
+      q.frontElbow = 16 * DEG;
+      q.backShoulder = -22 * DEG;
+      q.backElbow = 58 * DEG;
+    } else if (sk === 'skill2') {
+      // 2 技能环绕星幕：双臂张开微浮蓄势 -> 外放一挥
+      const openT = sf < 8 ? sf / 8 : Math.max(0.25, 1 - (sf - 8) / 16);
+      q.rootY -= 6 * openT;
+      q.bodyLean = -4 * DEG * openT;
+      q.backShoulder = -78 * DEG * openT;
+      q.backElbow = 14 * DEG;
+      q.frontShoulder = 86 * DEG * openT;
+      q.frontElbow = 16 * DEG;
+    } else if (sk === 'skill3') {
+      // 3 技能巨猫吐星雨：自信振臂呼唤
+      q.bodyLean = -5 * DEG;
+      q.frontShoulder = -124 * DEG;
+      q.frontElbow = 26 * DEG;
+      q.backShoulder = -36 * DEG;
+      q.backElbow = 64 * DEG;
+      q.expression = 'happy';
+    }
+  } else if (f.state === 'guard') {
+    q.rootY += 2.5;
+    q.frontShoulder = 54 * DEG;
+    q.frontElbow = 72 * DEG;
+  } else if (f.state === 'idle') {
+    const sway = Math.sin(gf * 0.085);
+    q.rootY += Math.abs(sway) * 1.4;
+    q.backKnee = p.backKnee + 3 * DEG + sway * 1.8 * DEG;
+    q.frontKnee = p.frontKnee + 3 * DEG - sway * 1.8 * DEG;
+    q.frontShoulder = 22 * DEG + sway * 4 * DEG;
+    q.frontElbow = 74 * DEG;
+    q.backShoulder = -12 * DEG - sway * 3 * DEG;
+  }
+  return q;
+}
+
 function computePose(f: Fighter, state: GameState): RigPose {
   const raw = computePoseRaw(f, state);
   if (f.config.visualStyle === 'beisheng') return enhanceBeishengPose(raw, f, state);
   if (f.config.visualStyle === 'tianxi') return enhanceTianxiPose(raw, f, state);
   if (f.config.visualStyle === 'chen') return enhanceChenPose(raw, f, state);
   if (f.config.visualStyle === 'miya') return enhanceMiyaPose(raw, f, state);
+  if (f.config.visualStyle === 'maomao') return enhanceMaomaoPose(raw, f, state);
   return raw;
 }
 
@@ -2178,11 +2355,43 @@ function drawTianxiBackHair(
   ctx.fill();
 }
 
+function drawMiniStar5(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  color: string,
+  stroke?: string,
+): void {
+  const inner = r * 0.44;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let k = 0; k < 10; k++) {
+    const rad = k % 2 === 0 ? r : inner;
+    const a = -Math.PI / 2 + (k * Math.PI) / 5;
+    const px = Math.cos(a) * rad;
+    const py = Math.sin(a) * rad;
+    if (k === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawAnimeHead(
   ctx: CanvasRenderingContext2D,
   pal: ReturnType<typeof getPalette>,
   expr: RigPose['expression'],
   frame: number,
+  maomaoMouthMode: 'none' | 'spit' | 'puff' = 'none',
 ): void {
   const sway = Math.sin(frame * 0.1) * 0.9;
 
@@ -2253,12 +2462,56 @@ function drawAnimeHead(
     ctx.fillRect(3.8, -18, 8.2, 1.5);
   }
 
-  // 恬溪淡粉腮红 & 北笙标志性温和浅笑
+  // 恬溪淡粉腮红、猫猫元气腮红与张嘴哈气/鼓腮表情 & 北笙标志性温和浅笑
   if (pal.isTianxi) {
     ctx.fillStyle = 'rgba(244, 143, 177, 0.34)';
     ctx.beginPath();
     ctx.ellipse(5.5, -11.4, 3.4, 1.5, 0, 0, Math.PI * 2);
     ctx.fill();
+  } else if (pal.isMaomao) {
+    // 朝凪猫猫柔和粉腮红
+    ctx.fillStyle = 'rgba(251, 146, 160, 0.38)';
+    ctx.beginPath();
+    ctx.ellipse(5.2, -11.2, 3.6, 1.7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (maomaoMouthMode === 'spit') {
+      // 哈气吐星张嘴表情 + 可爱小虎牙 + 口内金/彩微光
+      ctx.fillStyle = '#9F1239';
+      ctx.beginPath();
+      ctx.ellipse(10.8, -7.8, 3.2, 3.6, 0.12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = pal.maomaoDomain ? '#F472B6' : '#FEF08A';
+      ctx.beginPath();
+      ctx.arc(11.4, -7.6, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.moveTo(9.8, -10.8);
+      ctx.lineTo(10.8, -9.0);
+      ctx.lineTo(11.6, -10.6);
+      ctx.closePath();
+      ctx.fill();
+    } else if (maomaoMouthMode === 'puff') {
+      // 4A 蓄力鼓腮嘟嘴
+      ctx.fillStyle = pal.skin;
+      ctx.beginPath();
+      ctx.arc(10.5, -8.5, 3.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(146, 64, 14, 0.72)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(11.6, -8.0, 1.2, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (expr !== 'hurt') {
+      // 日常软萌猫猫嘴
+      ctx.strokeStyle = 'rgba(120, 72, 58, 0.72)';
+      ctx.lineWidth = 1.1;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(8.2, -7.8);
+      ctx.quadraticCurveTo(10.2, -6.9, 11.6, -8.0);
+      ctx.stroke();
+    }
   } else if (pal.isBeisheng && expr !== 'hurt') {
     ctx.strokeStyle = 'rgba(100, 65, 65, 0.65)';
     ctx.lineWidth = 1.1;
@@ -2423,6 +2676,61 @@ function drawAnimeHead(
     ctx.lineTo(10, -33.4);
     ctx.stroke();
   }
+
+  // 朝凪猫猫专属：橘金毛茸茸尖猫耳（随动作与哈气弹性微动）+ 领域彩星发饰
+  if (pal.isMaomao) {
+    const twitch =
+      maomaoMouthMode === 'spit'
+        ? -2.8 + Math.sin(frame * 1.4) * 1.6
+        : maomaoMouthMode === 'puff'
+          ? -1.6
+          : Math.sin(frame * 0.12) * 1.1;
+
+    // 后侧猫耳（偏左上方）
+    ctx.fillStyle = pal.hairDark;
+    ctx.beginPath();
+    ctx.moveTo(-10, -33);
+    ctx.lineTo(-14.5 + twitch * 0.7, -48.5);
+    ctx.lineTo(-1.5, -37.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = pal.bow;
+    ctx.beginPath();
+    ctx.moveTo(-8.8, -34.5);
+    ctx.lineTo(-12.2 + twitch * 0.55, -44.8);
+    ctx.lineTo(-3.5, -37.2);
+    ctx.closePath();
+    ctx.fill();
+
+    // 前侧猫耳（偏右上方，带高光毛尖）
+    ctx.fillStyle = pal.hair;
+    ctx.beginPath();
+    ctx.moveTo(0.5, -36.5);
+    ctx.lineTo(6.2 + twitch, -50.2);
+    ctx.lineTo(12.2, -33.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = pal.bow;
+    ctx.beginPath();
+    ctx.moveTo(2.4, -36.2);
+    ctx.lineTo(6.2 + twitch * 0.85, -45.8);
+    ctx.lineTo(9.8, -34.6);
+    ctx.closePath();
+    ctx.fill();
+    // 耳尖淡金高光
+    ctx.strokeStyle = pal.hairHi;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(1.5, -37.5);
+    ctx.lineTo(6.2 + twitch, -50.0);
+    ctx.stroke();
+
+    // 领域展开时发梢点缀迷你彩星发卡
+    if (pal.maomaoDomain) {
+      drawMiniStar5(ctx, -4, -31, 3.2, '#F472B6', '#FFFFFF');
+      drawMiniStar5(ctx, 1.5, -28.5, 2.5, '#38BDF8', '#FFFFFF');
+    }
+  }
 }
 
 function drawTorsoBlazer(
@@ -2431,6 +2739,128 @@ function drawTorsoBlazer(
   katanaDrawn = false,
   miyaCloakFlare = 0,
 ): void {
+  // 朝凪猫猫专属：鹅黄短款拉链外套 + 米白罗纹领/摆 + 金/彩五角星拉链坠 + 背面刺绣微露 + 鹅黄百褶裙（左下 3 颗小星）
+  if (pal.isMaomao) {
+    const domainOn = pal.maomaoDomain;
+
+    // 1. 鹅黄百褶裙（带清晰褶皱阴影 + 左下角 3 颗米白/彩色小星）
+    ctx.fillStyle = pal.skirt;
+    ctx.beginPath();
+    ctx.moveTo(-12.5, -4);
+    ctx.lineTo(12.5, -4);
+    ctx.lineTo(20.5, 24);
+    ctx.lineTo(-20.5, 24);
+    ctx.closePath();
+    ctx.fill();
+
+    // 百褶裙立体折痕
+    ctx.strokeStyle = pal.blazerDark;
+    ctx.lineWidth = 1.2;
+    for (const px of [-12, -6, 0, 6, 12]) {
+      ctx.beginPath();
+      ctx.moveTo(px * 0.65, -3);
+      ctx.lineTo(px * 1.15, 23.5);
+      ctx.stroke();
+    }
+    // 领域态裙摆加星云彩光滚边
+    if (domainOn) {
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-20.5, 23.6);
+      ctx.lineTo(20.5, 23.6);
+      ctx.stroke();
+    }
+
+    // 裙摆左下角 3 颗小星（常态米白 / 领域三彩星）
+    const skirtStarColors = domainOn
+      ? ['#F472B6', '#38BDF8', '#C084FC']
+      : ['#FAF6EC', '#FAF6EC', '#FAF6EC'];
+    drawMiniStar5(ctx, -13.5, 19.5, 2.6, skirtStarColors[0], domainOn ? '#FFFFFF' : '#C99B3B');
+    drawMiniStar5(ctx, -8.2, 17.6, 2.6, skirtStarColors[1], domainOn ? '#FFFFFF' : '#C99B3B');
+    drawMiniStar5(ctx, -2.8, 15.8, 2.6, skirtStarColors[2], domainOn ? '#FFFFFF' : '#C99B3B');
+
+    // 2. 鹅黄短款拉链外套主体
+    ctx.fillStyle = pal.blazer;
+    ctx.beginPath();
+    ctx.moveTo(-12.5, -42);
+    ctx.lineTo(12.5, -42);
+    ctx.lineTo(13.5, -6);
+    ctx.lineTo(-13.5, -6);
+    ctx.closePath();
+    ctx.fill();
+
+    // 外套侧背微露「白猫够金星刺绣」细节（贴合立绘背面特征）
+    ctx.fillStyle = '#FAF8F5';
+    ctx.beginPath();
+    ctx.ellipse(-9.2, -21, 3.2, 4.4, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    drawMiniStar5(ctx, -7.8, -28.5, 2.4, domainOn ? '#FDE047' : '#FACC15');
+
+    // 米白罗纹下摆（领域态带彩光细线）
+    ctx.fillStyle = '#F5EFE2';
+    ctx.fillRect(-13.5, -9.2, 27, 4.5);
+    ctx.strokeStyle = domainOn ? '#F472B6' : '#D6CBB8';
+    ctx.lineWidth = 0.9;
+    for (let rx = -11; rx <= 11; rx += 3.2) {
+      ctx.beginPath();
+      ctx.moveTo(rx, -9.0);
+      ctx.lineTo(rx, -4.8);
+      ctx.stroke();
+    }
+
+    // 白色圆领内搭 + 米白罗纹翻领
+    ctx.fillStyle = pal.shirt;
+    ctx.beginPath();
+    ctx.moveTo(-5.5, -43);
+    ctx.lineTo(6.5, -43);
+    ctx.lineTo(4.5, -34);
+    ctx.lineTo(-2.5, -34);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#F5EFE2';
+    ctx.strokeStyle = domainOn ? '#38BDF8' : '#D6CBB8';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-10.5, -43.5);
+    ctx.lineTo(-4.5, -45.5);
+    ctx.lineTo(-2.5, -36.5);
+    ctx.lineTo(-11.5, -37.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(4.5, -45.5);
+    ctx.lineTo(11, -43.2);
+    ctx.lineTo(11.8, -37.2);
+    ctx.lineTo(3.8, -36.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 中央银色拉链线 + 胸口金色/彩色五角星拉链坠
+    ctx.strokeStyle = '#94A3B8';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(3.2, -34);
+    ctx.lineTo(3.2, -5);
+    ctx.stroke();
+    drawMiniStar5(
+      ctx,
+      3.2,
+      -31.5,
+      4.4,
+      domainOn ? '#F472B6' : '#FACC15',
+      domainOn ? '#FFFFFF' : '#92400E',
+    );
+    if (domainOn) {
+      drawMiniStar5(ctx, 3.2, -31.5, 2.1, '#FEF08A');
+    }
+    return;
+  }
+
   // 琴吹 未夜专属：黑色立领军装上衣 + 不对称黑色长斗篷 + 青绿领口滚边与橄榄叶袖徽 + 斜挎战术腰包
   if (pal.isMiya) {
     // 1. 背后飘扬的不对称长斗篷下摆（深炭黑 #2B2E36 + 随动作风压动态扬起 + 冷青绿内衬滚边）
@@ -4748,6 +5178,124 @@ function drawMiyaCombatVfx(
   }
 }
 
+function drawMaomaoCombatVfx(
+  ctx: CanvasRenderingContext2D,
+  f: Fighter,
+  frame: number,
+): void {
+  if (f.config.visualStyle !== 'maomao') return;
+  const rainbow = f.domainFrames > 0;
+  const mainCol = rainbow ? '#F472B6' : '#FACC15';
+  const subCol = rainbow ? '#38BDF8' : '#FEF08A';
+
+  // 格挡状态：前方展开二次元五角星光盾
+  if (f.state === 'guard') {
+    const isPerfect = f.guardHoldFrames <= 8;
+    ctx.save();
+    ctx.translate(30, -68);
+    ctx.strokeStyle = isPerfect ? '#FFFFFF' : mainCol;
+    ctx.lineWidth = isPerfect ? 4.2 : 3;
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 14, 42, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = rainbow ? 'rgba(56, 189, 248, 0.24)' : 'rgba(250, 204, 21, 0.22)';
+    ctx.fill();
+    ctx.rotate(frame * 0.12);
+    drawMiniStar5(ctx, 0, 0, 13, subCol, '#FFFFFF');
+    ctx.restore();
+    return;
+  }
+
+  if (f.state !== 'attack' || !f.currentSkill) return;
+  const sf = f.stateFrame;
+  const sk = f.currentSkill;
+
+  // 4A 蓄力：脚下与真实嘴部位置 (18, -114) 金色/彩色聚星光环
+  if (sk === 'atk4') {
+    const p = Math.min(1, sf / 16);
+    ctx.save();
+    ctx.strokeStyle = mainCol;
+    ctx.lineWidth = 2.6;
+    ctx.globalAlpha = 0.72 * (1 - p * 0.25);
+    ctx.beginPath();
+    ctx.ellipse(0, -4, 44 * (1.2 - p * 0.35), 16 * (1.2 - p * 0.35), 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.translate(18, -114);
+    ctx.rotate(frame * 0.25);
+    drawMiniStar5(ctx, 0, 0, 5.5 + p * 7.5, subCol, mainCol);
+    ctx.restore();
+  }
+
+  // 1A / 2A / 3A / 5A / 空A 吐星瞬间：紧贴真实嘴部 (16, -114) 的吐息光锥与星芒气浪
+  const isSpitFlash =
+    (sk === 'atk1' && sf >= 5 && sf <= 9) ||
+    (sk === 'atk2' && ((sf >= 5 && sf <= 7) || (sf >= 9 && sf <= 11) || (sf >= 13 && sf <= 15))) ||
+    (sk === 'atk3' && sf >= 8 && sf <= 13) ||
+    (sk === 'atk5' && sf >= 10 && sf <= 16) ||
+    (sk === 'airAtk' && sf >= 6 && sf <= 10);
+  if (isSpitFlash) {
+    const big = sk === 'atk5' || sk === 'atk3';
+    const mouthY = sk === 'airAtk' ? -108 : -114;
+    ctx.save();
+    ctx.translate(16, mouthY);
+    // 从嘴口向前喷出的星光吐息光锥，明确体现“张嘴吐星”的出发位置
+    const coneLen = big ? 36 : 24;
+    const coneHalfH = big ? 14 : 9;
+    const coneGrad = ctx.createLinearGradient(0, 0, coneLen, 0);
+    coneGrad.addColorStop(0, '#FFFFFF');
+    coneGrad.addColorStop(0.45, subCol);
+    coneGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    ctx.fillStyle = coneGrad;
+    ctx.globalAlpha = 0.78;
+    ctx.beginPath();
+    ctx.moveTo(0, -2);
+    ctx.lineTo(coneLen, -coneHalfH);
+    ctx.lineTo(coneLen, coneHalfH);
+    ctx.lineTo(0, 2);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = subCol;
+    ctx.lineWidth = big ? 3.2 : 2.0;
+    ctx.globalAlpha = 0.88;
+    ctx.beginPath();
+    ctx.ellipse(8, 0, big ? 9 : 6, big ? 22 : 14, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    drawMiniStar5(ctx, 12, 0, big ? 9.5 : 6.2, mainCol, '#FFFFFF');
+    ctx.restore();
+  }
+
+  // 1 技流星天降：高举指尖的召唤星阵
+  if (sk === 'skill1' && sf <= 24) {
+    ctx.save();
+    ctx.translate(14, -126);
+    ctx.rotate(frame * 0.15);
+    ctx.strokeStyle = mainCol;
+    ctx.lineWidth = 2.2;
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.arc(0, 0, 18, 0, Math.PI * 2);
+    ctx.stroke();
+    drawMiniStar5(ctx, 0, 0, 11, subCol, '#FFFFFF');
+    ctx.restore();
+  }
+
+  // 2 技环绕星幕：星环展开瞬间的双层星光波纹
+  if (sk === 'skill2' && sf >= 6 && sf <= 22) {
+    const p = (sf - 6) / 16;
+    ctx.save();
+    ctx.translate(0, -68);
+    ctx.strokeStyle = mainCol;
+    ctx.lineWidth = 3 * (1 - p) + 1;
+    ctx.globalAlpha = (1 - p) * 0.85;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 32 + p * 82, 18 + p * 36, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 export function drawProceduralFighter(
   ctx: CanvasRenderingContext2D,
   f: Fighter,
@@ -4833,7 +5381,7 @@ export function drawProceduralFighter(
   ctx.arc(backHandX, backHandY, 4.5, 0, Math.PI * 2);
   ctx.fill();
 
-  // 2. 画后腿（左腿：恬溪为白皙大腿 + 深黑过膝长筒袜；辰为白皙大腿 + 深蓝黑金边长靴）
+  // 2. 画后腿（左腿：恬溪为白皙大腿 + 深黑过膝长筒袜；辰为白皙大腿 + 深蓝黑金边长靴；猫猫为白皙大腿 + 米白中筒袜）
   if (pal.isTianxi || pal.isChen) {
     drawLimbSegment(ctx, hipX - 4, hipY, backKneeX, backKneeY, 10.5, pal.skinShade);
     drawLimbSegment(ctx, backKneeX, backKneeY, backFootX, backFootY, 9, pal.pantsDark);
@@ -4848,11 +5396,18 @@ export function drawProceduralFighter(
       ctx.fillStyle = '#312E42';
       ctx.fillRect(backKneeX - 4.5, backKneeY - 2, 9, 2.2);
     }
+  } else if (pal.isMaomao) {
+    // 朝凪猫猫：白皙大腿 + 半截小腿肌肤 + 米白中筒袜
+    const sockX = lerp(backKneeX, backFootX, 0.42);
+    const sockY = lerp(backKneeY, backFootY, 0.42);
+    drawLimbSegment(ctx, hipX - 4, hipY, backKneeX, backKneeY, 10, pal.skinShade);
+    drawLimbSegment(ctx, backKneeX, backKneeY, sockX, sockY, 8.6, pal.skinShade);
+    drawLimbSegment(ctx, sockX, sockY, backFootX, backFootY, 8.8, pal.pantsDark);
   } else {
     drawLimbSegment(ctx, hipX - 4, hipY, backKneeX, backKneeY, pal.isBeisheng ? 10.5 : 12, pal.pantsDark);
     drawLimbSegment(ctx, backKneeX, backKneeY, backFootX, backFootY, pal.isBeisheng ? 8.6 : 10, pal.pantsDark);
   }
-  // 后脚光泽乐福鞋
+  // 后脚光泽乐福鞋 / 玛丽珍皮鞋
   ctx.fillStyle = pal.shoe;
   ctx.beginPath();
   ctx.ellipse(backFootX + 3, backFootY + 1, pal.isBeisheng ? 10 : 8.5, pal.isBeisheng ? 3.8 : 4.2, 0, 0, Math.PI * 2);
@@ -4871,6 +5426,15 @@ export function drawProceduralFighter(
       ctx.fillStyle = '#38344B';
       ctx.fillRect(frontKneeX - 4.8, frontKneeY - 2, 9.6, 2.2);
     }
+  } else if (pal.isMaomao) {
+    // 朝凪猫猫前腿：白皙大腿 + 米白中筒袜（带袜口罗纹线）
+    const sockX = lerp(frontKneeX, frontFootX, 0.42);
+    const sockY = lerp(frontKneeY, frontFootY, 0.42);
+    drawLimbSegment(ctx, hipX + 4, hipY, frontKneeX, frontKneeY, 10.5, pal.skin);
+    drawLimbSegment(ctx, frontKneeX, frontKneeY, sockX, sockY, 9.0, pal.skin);
+    drawLimbSegment(ctx, sockX, sockY, frontFootX, frontFootY, 9.2, pal.pants);
+    ctx.fillStyle = pal.maomaoDomain ? '#38BDF8' : '#E5DDD0';
+    ctx.fillRect(sockX - 4.6, sockY - 1, 9.2, 2.2);
   } else {
     drawLimbSegment(ctx, hipX + 4, hipY, frontKneeX, frontKneeY, pal.isBeisheng ? 11 : 12.5, pal.pants);
     drawLimbSegment(ctx, frontKneeX, frontKneeY, frontFootX, frontFootY, pal.isBeisheng ? 9 : 10.5, pal.pants);
@@ -4955,7 +5519,23 @@ export function drawProceduralFighter(
   ctx.translate(0, -45);
   ctx.rotate(pose.headTilt);
   if (pal.isBeisheng) ctx.scale(0.94, 0.94); // 头身比更修长
-  drawAnimeHead(ctx, pal, pose.expression, frame);
+  let maomaoMouthMode: 'none' | 'spit' | 'puff' = 'none';
+  if (pal.isMaomao && f.state === 'attack' && f.currentSkill) {
+    const sf = f.stateFrame;
+    const sk = f.currentSkill;
+    if (sk === 'atk4' || (sk === 'atk5' && sf < 9)) {
+      maomaoMouthMode = 'puff';
+    } else if (
+      (sk === 'atk1' && sf >= 4 && sf <= 11) ||
+      (sk === 'atk2' && sf >= 4 && sf <= 16) ||
+      (sk === 'atk3' && sf >= 7 && sf <= 16) ||
+      (sk === 'atk5' && sf >= 9 && sf <= 19) ||
+      (sk === 'airAtk' && sf >= 5 && sf <= 12)
+    ) {
+      maomaoMouthMode = 'spit';
+    }
+  }
+  drawAnimeHead(ctx, pal, pose.expression, frame, maomaoMouthMode);
   ctx.restore();
 
   // 5. 若奶瓶处于砸地/倒卧地面状态，先画地面巨型奶瓶
@@ -4982,6 +5562,34 @@ export function drawProceduralFighter(
     ctx.arc(-9, -2, 2.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+  } else if (pal.isMaomao) {
+    // 朝凪猫猫：米白罗纹袖口 + 上臂米白猫爪贴布（还原立绘左袖标志特征）
+    const cuffAngle = Math.atan2(frontHandY - frontElbY, frontHandX - frontElbX);
+    ctx.save();
+    ctx.translate(frontHandX, frontHandY);
+    ctx.rotate(cuffAngle);
+    ctx.fillStyle = '#F5EFE2';
+    ctx.fillRect(-5.2, -5.2, 3.8, 10.4);
+    ctx.restore();
+
+    const pawX = lerp(frontShX, frontElbX, 0.45);
+    const pawY = lerp(frontShY, frontElbY, 0.45);
+    ctx.fillStyle = '#FAF5E8';
+    ctx.strokeStyle = pal.maomaoDomain ? '#F472B6' : '#C99B3B';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.ellipse(pawX, pawY + 1, 3.2, 2.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    for (const [ox, oy] of [
+      [-2.3, -1.8],
+      [0, -2.6],
+      [2.3, -1.8],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(pawX + ox, pawY + oy, 1.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
   } else if (pal.isBeisheng || pal.isTianxi) {
     // 校服西装精致白衬衫袖口微露 + 银色袖扣
     const cuffAngle = Math.atan2(frontHandY - frontElbY, frontHandX - frontElbX);
@@ -5053,9 +5661,10 @@ export function drawProceduralFighter(
   drawTianxiCombatVfx(ctx, f, frame);
   drawChenCombatVfx(ctx, f, frame);
   drawMiyaCombatVfx(ctx, f, frame);
+  drawMaomaoCombatVfx(ctx, f, frame);
 
   // 非正式测试角色攻击弧光
-  if (!pal.isBeisheng && !pal.isTianxi && !pal.isChen && !pal.isMiya && f.state === 'attack' && f.currentSkill) {
+  if (!pal.isBeisheng && !pal.isTianxi && !pal.isChen && !pal.isMiya && !pal.isMaomao && f.state === 'attack' && f.currentSkill) {
     const move = getFighterMove(f, f.currentSkill);
     if (f.stateFrame >= move.activeStart - 1 && f.stateFrame <= move.activeEnd + 2) {
       ctx.strokeStyle = f.config.accentColor;

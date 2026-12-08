@@ -70,6 +70,46 @@ function getMoveEffectiveRange(move: SkillMove): {
       requiresFacing: false,
     };
   }
+  if (move.starBurstSpec) {
+    return {
+      minX: 0,
+      maxX: 460,
+      maxY: 36,
+      requiresFacing: true,
+    };
+  }
+  if (move.selfEnergyOnCast) {
+    return {
+      minX: 0,
+      maxX: 520,
+      maxY: 160,
+      requiresFacing: false,
+    };
+  }
+  if (move.starMeteorSpec) {
+    return {
+      minX: 0,
+      maxX: move.starMeteorSpec.maxRangeX,
+      maxY: 160,
+      requiresFacing: false,
+    };
+  }
+  if (move.starOrbitSpec) {
+    return {
+      minX: 0,
+      maxX: 340,
+      maxY: 110,
+      requiresFacing: false,
+    };
+  }
+  if (move.catHeadRainSpec) {
+    return {
+      minX: 0,
+      maxX: 1100,
+      maxY: 260,
+      requiresFacing: false,
+    };
+  }
   if (move.summonSpec) {
     return {
       minX: 80,
@@ -170,10 +210,11 @@ export function computeAiInput(state: GameState, playerId: PlayerId = 1): InputF
   const dirToTarget: -1 | 1 = dx >= 0 ? 1 : -1;
   const isFacingTarget = ai.facing === dirToTarget;
 
-  // 判定当前 AI 是否处于远程形态（恬溪常态、北笙）
+  // 判定当前 AI 是否处于远程形态（恬溪常态、北笙、朝凪猫猫）
   const isRangedStyle =
     (ai.config.visualStyle === 'tianxi' && ai.formFrames <= 0) ||
-    ai.config.visualStyle === 'beisheng';
+    ai.config.visualStyle === 'beisheng' ||
+    ai.config.visualStyle === 'maomao';
 
   const s1Move = getFighterMove(ai, 'skill1');
   const s2Move = getFighterMove(ai, 'skill2');
@@ -406,13 +447,14 @@ export function computeAiInput(state: GameState, playerId: PlayerId = 1): InputF
     return input;
   }
 
-  // 4.5 独立领域技（如泷泽辰「领域·猫野大行军」：能量满 8 且不在虚弱期时择机展开）
+  // 4.5 独立领域技（如泷泽辰「领域·猫野大行军」/ 朝凪猫猫「领域展开·星云迸发」：能量满 8 且未冷却/虚弱时择机展开）
   if (
     ai.config.domainSkill &&
     ai.domainFrames === 0 &&
     ai.weakenedFrames === 0 &&
+    ai.domainCooldownFrames === 0 &&
     ai.energy >= ai.config.domainSkill.energyCost &&
-    absX < 540 &&
+    absX < 580 &&
     f % Math.max(20, Math.round(45 / diff.aiSkillAggressionScale)) === 0
   ) {
     input.domain = true;

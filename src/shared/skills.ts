@@ -1,5 +1,6 @@
 import { BEISHENG_CHARACTER } from './characters/beisheng';
 import { CHEN_CHARACTER } from './characters/chen';
+import { MAOMAO_CHARACTER } from './characters/maomao';
 import { MIYA_CHARACTER } from './characters/miya';
 import { TIANXI_CHARACTER } from './characters/tianxi';
 import { FPS, MAX_HP } from './constants';
@@ -13,7 +14,7 @@ export const BASIC_COMBO_ORDER: readonly BasicAttackId[] = [
   'atk5',
 ];
 
-export type CharacterPresetId = 'beisheng' | 'tianxi' | 'chen' | 'miya' | 'saku' | 'rin';
+export type CharacterPresetId = 'beisheng' | 'tianxi' | 'chen' | 'miya' | 'maomao' | 'saku' | 'rin';
 
 /**
  * 校园动漫风角色差异化模板
@@ -25,6 +26,7 @@ export const CHARACTER_PRESETS: Record<CharacterPresetId, CharacterConfig> = {
   tianxi: TIANXI_CHARACTER,
   chen: CHEN_CHARACTER,
   miya: MIYA_CHARACTER,
+  maomao: MAOMAO_CHARACTER,
   saku: {
     id: 'saku',
     name: '天宫 朔',
@@ -108,6 +110,7 @@ export const CHARACTER_LIST: CharacterConfig[] = [
   CHARACTER_PRESETS.tianxi,
   CHARACTER_PRESETS.chen,
   CHARACTER_PRESETS.miya,
+  CHARACTER_PRESETS.maomao,
   CHARACTER_PRESETS.saku,
   CHARACTER_PRESETS.rin,
 ];

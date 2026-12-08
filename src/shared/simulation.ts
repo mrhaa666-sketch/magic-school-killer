@@ -1,4 +1,9 @@
 import {
+  MAOMAO_GOLD_CORE,
+  MAOMAO_GOLD_STAR,
+  MAOMAO_RAINBOW_COLORS,
+} from './characters/maomao';
+import {
   aggregateBuffStats,
   applyBuff,
   BUFF_REGISTRY,
@@ -86,6 +91,7 @@ import type {
   InputFrame,
   MatchRule,
   PlayerId,
+  Projectile,
   SkillId,
   SkillMove,
 } from './types';
@@ -148,8 +154,13 @@ function createFighter(
     domainFrames: 0,
     maxDomainFrames: 0,
     domainTickTimer: 0,
+    domainCooldownFrames: 0,
     weakenedFrames: 0,
     maxWeakenedFrames: 0,
+    danmakuHitCooldown: 0,
+    catHeadRainFrames: 0,
+    catHeadRainMaxFrames: 0,
+    catHeadRainTick: 0,
     secondHitDone: false,
     grabbedTargetId: null,
     grabSlamCount: 0,
@@ -397,10 +408,26 @@ function getMaxBasicComboLength(f: Fighter): number {
   return BASIC_COMBO_ORDER.length;
 }
 
+function pickMaomaoStarColor(f: Fighter, seed: number): { color: string; coreColor: string; isRainbow: boolean } {
+  if (f.domainFrames > 0) {
+    const idx = Math.abs(Math.floor(seed)) % MAOMAO_RAINBOW_COLORS.length;
+    return {
+      color: MAOMAO_RAINBOW_COLORS[idx],
+      coreColor: '#FFFFFF',
+      isRainbow: true,
+    };
+  }
+  return {
+    color: MAOMAO_GOLD_STAR,
+    coreColor: MAOMAO_GOLD_CORE,
+    isRainbow: false,
+  };
+}
+
 function tryStartDomain(state: GameState, f: Fighter): boolean {
   const spec = f.config.domainSkill;
   if (!spec) return false;
-  if (f.domainFrames > 0 || f.weakenedFrames > 0) return false;
+  if (f.domainFrames > 0 || f.weakenedFrames > 0 || f.domainCooldownFrames > 0) return false;
   if (getTotalEnergy(f) < spec.energyCost) return false;
 
   const canCastState =
@@ -413,10 +440,11 @@ function tryStartDomain(state: GameState, f: Fighter): boolean {
       f.stateFrame >= getFighterMove(f, f.currentSkill).cancelStart);
   if (!canCastState) return false;
 
+  const isStarNebula = spec.kind === 'star_nebula';
   spendEnergy(f, spec.energyCost);
   f.domainFrames = spec.durationFrames;
   f.maxDomainFrames = spec.durationFrames;
-  f.domainTickTimer = 15; // 开场 0.25s 落下第一波预警，15s 内整整 15 次落爪
+  f.domainTickTimer = isStarNebula ? 18 : 15; // 开场短延迟落下第一波，15s 内稳定 15 次
   f.dashFrames = 0;
   f.vx = 0;
   f.vy = 0;
@@ -425,9 +453,15 @@ function tryStartDomain(state: GameState, f: Fighter): boolean {
 
   state.hitstopFrames = Math.max(state.hitstopFrames, 12);
   state.screenShake = Math.max(state.screenShake, 10);
-  pushEffect(state, 'domainBurst', f.x, f.y, f.z + 60, 34, '#f4b6c2', spec.name);
-  pushEffect(state, 'skill3Flash', f.x, f.y, f.z + 60, 32, '#f4b6c2', spec.name);
-  pushEffect(state, 'floatingText', f.x, f.y, f.z + 150, 44, '#fbcfe8', `${spec.name}! 15s`);
+  if (isStarNebula) {
+    pushEffect(state, 'nebulaBurst', f.x, f.y, f.z + 64, 36, '#F472B6', spec.name);
+    pushEffect(state, 'domainBurst', f.x, f.y, f.z + 60, 34, '#38BDF8', spec.name);
+    pushEffect(state, 'floatingText', f.x, f.y, f.z + 150, 46, '#FDE047', `${spec.name}! 15s`);
+  } else {
+    pushEffect(state, 'domainBurst', f.x, f.y, f.z + 60, 34, '#f4b6c2', spec.name);
+    pushEffect(state, 'skill3Flash', f.x, f.y, f.z + 60, 32, '#f4b6c2', spec.name);
+    pushEffect(state, 'floatingText', f.x, f.y, f.z + 150, 44, '#fbcfe8', `${spec.name}! 15s`);
+  }
   return true;
 }
 
@@ -613,6 +647,22 @@ function startSkill(
   } else {
     f.nextBasicComboIndex = 0;
     f.basicComboResetTimer = 0;
+  }
+
+  // 4A 纯蓄力等发动即回能招式
+  if (move.selfEnergyOnCast && move.selfEnergyOnCast > 0) {
+    const gain = move.selfEnergyOnCast * (state.matchRule === 'pve' ? f.pveEnergyGainMult : 1);
+    f.energy = roundEnergy(Math.min(f.maxEnergy, f.energy + gain));
+    pushEffect(
+      state,
+      'floatingText',
+      f.x,
+      f.y,
+      f.z + 132,
+      26,
+      f.domainFrames > 0 ? '#38BDF8' : '#FDE047',
+      `蓄星 +${move.selfEnergyOnCast.toFixed(1)}能`,
+    );
   }
 
   // 技能释放时 Buff 与自身层数强化/消耗处理
@@ -1651,6 +1701,8 @@ function updateFighter(
   if (f.substitutionCooldownFrames > 0) f.substitutionCooldownFrames--;
   if (f.perfectGuardWindowFrames > 0) f.perfectGuardWindowFrames--;
   if (f.counter3AWindowFrames > 0) f.counter3AWindowFrames--;
+  if (f.domainCooldownFrames > 0) f.domainCooldownFrames--;
+  if (f.danmakuHitCooldown > 0) f.danmakuHitCooldown--;
 
   if (f.guardCooldownFrames > 0) {
     f.guardCooldownFrames--;
@@ -1673,9 +1725,10 @@ function updateFighter(
     }
   }
 
-  // 独立领域技倒计时（如泷泽辰「领域·猫野大行军」：15s 每秒落爪，结束后立刻进入 15s 失爪虚弱期）
+  // 独立领域技倒计时（泷泽辰「领域·猫野大行军」/ 朝凪猫猫「领域展开·星云迸发」）
   if (f.domainFrames > 0 && f.config.domainSkill) {
     const spec = f.config.domainSkill;
+    const isStarNebula = spec.kind === 'star_nebula';
     f.domainFrames--;
     if (state.winner === null && f.state !== 'ko') {
       f.domainTickTimer--;
@@ -1683,38 +1736,79 @@ function updateFighter(
         f.domainTickTimer = spec.tickIntervalFrames;
         const opp = state.fighters[f.id === 0 ? 1 : 0];
         if (opp.state !== 'ko') {
-          state.warningZones.push({
-            id: state.nextEntityId++,
-            owner: f.id,
-            x: clamp(opp.x, ARENA_MIN_X + 20, ARENA_MAX_X - 20),
-            y: clamp(opp.y, ARENA_MIN_Y + 12, ARENA_MAX_Y - 12),
-            radiusX: spec.clawRadiusX,
-            radiusY: spec.clawRadiusY,
-            timer: spec.warningLeadFrames,
-            maxTimer: spec.warningLeadFrames,
-            damage: spec.clawDamage,
-            color: '#f4b6c2',
-            kind: 'cat_claw',
-            noStun: true,
-          });
+          if (isStarNebula) {
+            // 每秒在对手周边（略带伪随机偏移）坠落 1 颗星云巨星，落地后分裂为不等速彩色五角星弹幕
+            const seq = Math.floor((spec.durationFrames - f.domainFrames) / Math.max(1, spec.tickIntervalFrames));
+            const offX = Math.sin(seq * 2.17 + state.frame * 0.03) * 115;
+            const offY = Math.cos(seq * 1.73 + state.frame * 0.02) * 42;
+            const tx = clamp(opp.x + offX, ARENA_MIN_X + 60, ARENA_MAX_X - 60);
+            const ty = clamp(opp.y + offY, ARENA_MIN_Y + 22, ARENA_MAX_Y - 22);
+            state.warningZones.push({
+              id: state.nextEntityId++,
+              owner: f.id,
+              x: tx,
+              y: ty,
+              radiusX: spec.clawRadiusX,
+              radiusY: spec.clawRadiusY,
+              timer: spec.warningLeadFrames,
+              maxTimer: spec.warningLeadFrames,
+              damage: spec.clawDamage,
+              color: MAOMAO_RAINBOW_COLORS[seq % MAOMAO_RAINBOW_COLORS.length],
+              kind: 'nebula_giant_star',
+              noStun: true,
+              isRainbow: true,
+              pentagramStarDamage: spec.pentagramStarDamage ?? 12,
+            });
+          } else {
+            state.warningZones.push({
+              id: state.nextEntityId++,
+              owner: f.id,
+              x: clamp(opp.x, ARENA_MIN_X + 20, ARENA_MAX_X - 20),
+              y: clamp(opp.y, ARENA_MIN_Y + 12, ARENA_MAX_Y - 12),
+              radiusX: spec.clawRadiusX,
+              radiusY: spec.clawRadiusY,
+              timer: spec.warningLeadFrames,
+              maxTimer: spec.warningLeadFrames,
+              damage: spec.clawDamage,
+              color: '#f4b6c2',
+              kind: 'cat_claw',
+              noStun: true,
+            });
+          }
         }
       }
     }
     if (f.domainFrames === 0) {
-      f.weakenedFrames = spec.weakenedDurationFrames;
-      f.maxWeakenedFrames = spec.weakenedDurationFrames;
-      f.nextBasicComboIndex = 0;
-      f.basicComboResetTimer = 0;
-      pushEffect(
-        state,
-        'floatingText',
-        f.x,
-        f.y,
-        f.z + 140,
-        44,
-        '#fb7185',
-        '领域结束 · 失爪虚弱 15s!',
-      );
+      if (spec.cooldownFrames && spec.cooldownFrames > 0) {
+        f.domainCooldownFrames = spec.cooldownFrames;
+      }
+      if (spec.weakenedDurationFrames > 0) {
+        f.weakenedFrames = spec.weakenedDurationFrames;
+        f.maxWeakenedFrames = spec.weakenedDurationFrames;
+        f.nextBasicComboIndex = 0;
+        f.basicComboResetTimer = 0;
+        pushEffect(
+          state,
+          'floatingText',
+          f.x,
+          f.y,
+          f.z + 140,
+          44,
+          '#fb7185',
+          '领域结束 · 失爪虚弱 15s!',
+        );
+      } else {
+        pushEffect(
+          state,
+          'floatingText',
+          f.x,
+          f.y,
+          f.z + 140,
+          36,
+          '#38BDF8',
+          '星云领域结束',
+        );
+      }
     }
   } else if (f.weakenedFrames > 0) {
     f.weakenedFrames--;
@@ -1729,6 +1823,59 @@ function updateFighter(
         '#bae6fd',
         '猫爪回归!',
       );
+    }
+  }
+
+  // 朝凪猫猫 3 技能：屏幕最左端巨大黄猫头持续张嘴喷射可躲避弹幕雨（~3.5s）
+  if (f.catHeadRainFrames > 0) {
+    f.catHeadRainFrames--;
+    f.catHeadRainTick++;
+    const rainSpec = getFighterMove(f, 'skill3').catHeadRainSpec;
+    if (
+      rainSpec &&
+      state.winner === null &&
+      f.state !== 'ko' &&
+      f.catHeadRainTick % rainSpec.fireIntervalFrames === 0
+    ) {
+      // 动态留出宽约 74px 的波形安全走廊，让对手可走位或瞬步躲避
+      const waveIdx = Math.floor(f.catHeadRainTick / rainSpec.fireIntervalFrames);
+      const laneSpan = ARENA_MAX_Y - ARENA_MIN_Y;
+      const safeCenterY =
+        ARENA_MIN_Y + laneSpan * (0.5 + 0.34 * Math.sin(waveIdx * 0.55));
+      const safeHalfGap = 38;
+      const laneCount = 5;
+      for (let k = 0; k < laneCount; k++) {
+        const laneRatio = (k + 0.5) / laneCount;
+        const jitter = ((waveIdx * 17 + k * 31) % 15) - 7;
+        const py = clamp(ARENA_MIN_Y + laneRatio * laneSpan + jitter, ARENA_MIN_Y + 6, ARENA_MAX_Y - 6);
+        if (Math.abs(py - safeCenterY) < safeHalfGap) continue;
+        const starCol = pickMaomaoStarColor(f, waveIdx * 5 + k);
+        const speedJitter = (((waveIdx + k * 3) % 5) - 2) * 0.45;
+        const vyDrift = Math.sin(waveIdx * 0.7 + k * 1.4) * 0.48;
+        state.projectiles.push({
+          id: state.nextEntityId++,
+          owner: f.id,
+          skillId: 'skill3',
+          x: 68,
+          y: py,
+          z: 54 + ((k + waveIdx) % 3) * 14,
+          vx: rainSpec.bulletSpeedX + speedJitter,
+          vy: vyDrift,
+          facing: 1,
+          width: 30,
+          height: 30,
+          depthY: 28,
+          life: 145,
+          maxLife: 145,
+          hitDone: false,
+          color: starCol.color,
+          coreColor: starCol.coreColor,
+          noStun: true,
+          isRainbow: starCol.isRainbow,
+          visual: 'star_rain',
+          damageOverride: rainSpec.bulletDamage,
+        });
+      }
     }
   }
 
@@ -2102,6 +2249,7 @@ function updateFighter(
         f.projectileSpawned = true;
         const spec = move.projectile;
         const isMiyaShot = f.currentSkill === 'skill3' && f.lastSkill3WasShot;
+        const isMaomao = f.config.visualStyle === 'maomao';
         const spawnX = f.x + f.facing * spec.offsetX;
         const spawnZ = f.z + spec.offsetZ;
         if (isMiyaShot) {
@@ -2117,6 +2265,12 @@ function updateFighter(
             f.facing,
           );
         }
+        const starCol = isMaomao ? pickMaomaoStarColor(f, state.frame + state.nextEntityId) : null;
+        const maomaoVisual = isMaomao
+          ? move.id === 'atk3' || move.id === 'atk5'
+            ? 'star_large'
+            : 'star_small'
+          : undefined;
         state.projectiles.push({
           id: state.nextEntityId++,
           owner: f.id,
@@ -2125,6 +2279,7 @@ function updateFighter(
           y: f.y,
           z: spawnZ,
           vx: f.facing * spec.speedX,
+          vz: isMaomao && move.id === 'airAtk' ? -3.4 : undefined,
           facing: f.facing,
           width: spec.width,
           height: spec.height,
@@ -2132,12 +2287,174 @@ function updateFighter(
           life: spec.lifeFrames,
           maxLife: spec.lifeFrames,
           hitDone: false,
-          color: spec.color,
-          coreColor: spec.coreColor,
-          visual: isMiyaShot ? 'm45a1_bullet' : undefined,
+          color: starCol ? starCol.color : spec.color,
+          coreColor: starCol ? starCol.coreColor : spec.coreColor,
+          isRainbow: starCol ? starCol.isRainbow : undefined,
+          visual: isMiyaShot ? 'm45a1_bullet' : maomaoVisual,
           damageOverride: move.projectileDamageOverride,
           moveOverride: isMiyaShot ? move : undefined,
+          splitOnEnd: move.starSplitSpec ? { ...move.starSplitSpec } : undefined,
         });
+      }
+
+      // 朝凪猫猫 2A：哈气三连星（从嘴部精准吐出）
+      if (move.starBurstSpec) {
+        const burstIdx = move.starBurstSpec.frames.indexOf(f.stateFrame);
+        if (burstIdx >= 0) {
+          const starCol = pickMaomaoStarColor(f, state.frame + burstIdx * 2);
+          const zOff = burstIdx === 1 ? 118 : burstIdx === 2 ? 110 : 114;
+          state.projectiles.push({
+            id: state.nextEntityId++,
+            owner: f.id,
+            skillId: move.id,
+            x: f.x + f.facing * 18,
+            y: f.y,
+            z: f.z + zOff,
+            vx: f.facing * move.starBurstSpec.speedX,
+            facing: f.facing,
+            width: 26,
+            height: 26,
+            depthY: 32,
+            life: 36,
+            maxLife: 36,
+            hitDone: false,
+            color: starCol.color,
+            coreColor: starCol.coreColor,
+            isRainbow: starCol.isRainbow,
+            visual: 'star_small',
+            damageOverride: move.starBurstSpec.damage,
+          });
+        }
+      }
+
+      // 朝凪猫猫 3A：2 颗螺旋小星绕大星推进（从嘴部精准吐出）
+      if (move.spiralStarSpec && f.stateFrame === move.spiralStarSpec.spawnFrame) {
+        const sp = move.spiralStarSpec;
+        for (let k = 0; k < 2; k++) {
+          const starCol = pickMaomaoStarColor(f, state.frame + k * 2 + 1);
+          state.projectiles.push({
+            id: state.nextEntityId++,
+            owner: f.id,
+            skillId: move.id,
+            x: f.x + f.facing * 20,
+            y: f.y + (k === 0 ? -10 : 10),
+            z: f.z + 114,
+            vx: f.facing * sp.speedX,
+            facing: f.facing,
+            width: 24,
+            height: 24,
+            depthY: 36,
+            life: 46,
+            maxLife: 46,
+            hitDone: false,
+            color: starCol.color,
+            coreColor: starCol.coreColor,
+            isRainbow: starCol.isRainbow,
+            noStun: true,
+            visual: 'star_spiral',
+            damageOverride: sp.smallDamage,
+            spiralAmp: sp.ampZ,
+            spiralFreq: 0.34,
+            spiralPhase: k === 0 ? 0 : Math.PI,
+            baseZ: f.z + 114,
+            age: 0,
+          });
+        }
+      }
+
+      // 朝凪猫猫 1 技能：流星天降（自动锁敌脚下 + 方向键微调落点偏移，依次召唤 3 颗高伤流星）
+      if (move.starMeteorSpec) {
+        const mSpec = move.starMeteorSpec;
+        const mIdx = mSpec.spawnFrames.indexOf(f.stateFrame);
+        if (mIdx >= 0) {
+          const opp = state.fighters[f.id === 0 ? 1 : 0];
+          const baseTx =
+            opp.state !== 'ko'
+              ? clamp(opp.x, f.x - mSpec.maxRangeX, f.x + mSpec.maxRangeX)
+              : f.x + f.facing * 260;
+          const baseTy = opp.state !== 'ko' ? opp.y : f.y;
+          // 方向键微调落点
+          const aimX = baseTx + input.moveX * 95;
+          const aimY = baseTy + input.moveY * 45;
+          // 3 颗流星形成紧凑三角错落
+          const offsets: [number, number][] = [
+            [0, 0],
+            [-46 * f.facing, -18],
+            [46 * f.facing, 18],
+          ];
+          const [ox, oy] = offsets[mIdx % offsets.length];
+          const tx = clamp(aimX + ox, ARENA_MIN_X + 36, ARENA_MAX_X - 36);
+          const ty = clamp(aimY + oy, ARENA_MIN_Y + 14, ARENA_MAX_Y - 14);
+          const starCol = pickMaomaoStarColor(f, state.frame + mIdx * 2);
+          state.warningZones.push({
+            id: state.nextEntityId++,
+            owner: f.id,
+            x: tx,
+            y: ty,
+            radiusX: mSpec.radiusX,
+            radiusY: mSpec.radiusY,
+            timer: mSpec.warningLeadFrames,
+            maxTimer: mSpec.warningLeadFrames,
+            damage: mSpec.damage,
+            color: starCol.color,
+            kind: 'star_meteor',
+            isRainbow: starCol.isRainbow,
+          });
+        }
+      }
+
+      // 朝凪猫猫 2 技能：环绕星幕 — 先在身体周围坠落 3 颗大星星 -> 砸落爆裂出 54 颗小星 -> 被吸引聚拢回身周 -> 环绕旋转 -> 放射飞出
+      if (move.starOrbitSpec && f.stateFrame === move.starOrbitSpec.spawnFrame) {
+        const oSpec = move.starOrbitSpec;
+        const seedOffsets: Array<[number, number, number]> = [
+          [-92, -16, 13],
+          [92, 16, 16],
+          [0, -34, 19],
+        ];
+        const perSeed = Math.ceil(oSpec.count / seedOffsets.length); // 18 × 3 = 54 颗
+        for (let sIdx = 0; sIdx < seedOffsets.length; sIdx++) {
+          const [ox, oy, lead] = seedOffsets[sIdx];
+          const sx = clamp(f.x + ox, ARENA_MIN_X + 24, ARENA_MAX_X - 24);
+          const sy = clamp(f.y + oy, ARENA_MIN_Y + 10, ARENA_MAX_Y - 10);
+          const starCol = pickMaomaoStarColor(f, state.frame + sIdx * 2);
+          state.warningZones.push({
+            id: state.nextEntityId++,
+            owner: f.id,
+            x: sx,
+            y: sy,
+            radiusX: 44,
+            radiusY: 22,
+            timer: lead,
+            maxTimer: lead,
+            damage: 0,
+            color: starCol.color,
+            kind: 'star_orbit_seed',
+            isRainbow: starCol.isRainbow,
+            orbitSeedIndex: sIdx,
+            orbitSeedCount: perSeed,
+            orbitStarDamage: oSpec.damage,
+            orbitDurationFrames: oSpec.orbitFrames,
+            orbitLaunchSpeed: oSpec.launchSpeed,
+          });
+        }
+      }
+
+      // 朝凪猫猫 3 技能：激活屏幕最左端巨大黄猫头吐弹幕雨（~3.5s）
+      if (move.catHeadRainSpec && f.stateFrame === move.catHeadRainSpec.triggerFrame) {
+        f.catHeadRainFrames = move.catHeadRainSpec.durationFrames;
+        f.catHeadRainMaxFrames = move.catHeadRainSpec.durationFrames;
+        f.catHeadRainTick = 0;
+        state.screenShake = Math.max(state.screenShake, 8);
+        pushEffect(
+          state,
+          'floatingText',
+          f.x,
+          f.y,
+          f.z + 146,
+          38,
+          f.domainFrames > 0 ? '#38BDF8' : '#FDE047',
+          '巨猫吐星雨!',
+        );
       }
 
       if (f.stateFrame >= move.totalFrames) {
@@ -2447,22 +2764,136 @@ function resolveCombatHits(state: GameState): void {
     }
   }
 
+  const spawnStarSplit = (p: Projectile, attacker: Fighter) => {
+    if (!p.splitOnEnd) return;
+    const sp = p.splitOnEnd;
+    p.splitOnEnd = undefined;
+    pushEffect(state, 'starShatter', p.x, p.y, p.z, 20, p.color);
+    for (let k = 0; k < sp.count; k++) {
+      // 均匀扇区 + 确定性伪随机扰动，形成四面八方随机爆裂 10 颗小星
+      const seed = p.id * 37 + k * 19 + state.frame;
+      const jitter = (((seed * 9301 + 49297) % 233280) / 233280 - 0.5) * 0.52;
+      const angle = (k / sp.count) * Math.PI * 2 + jitter;
+      const spdRatio = ((seed * 4391 + 12345) % 1000) / 1000;
+      const spd = sp.speedMin + (sp.speedMax - sp.speedMin) * spdRatio;
+      const starCol = pickMaomaoStarColor(attacker, k + p.id);
+      state.projectiles.push({
+        id: state.nextEntityId++,
+        owner: p.owner,
+        skillId: p.skillId,
+        x: p.x,
+        y: p.y,
+        z: Math.max(24, p.z),
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd * 0.48,
+        facing: Math.cos(angle) >= 0 ? 1 : -1,
+        width: 22,
+        height: 22,
+        depthY: 28,
+        life: sp.lifeFrames,
+        maxLife: sp.lifeFrames,
+        hitDone: false,
+        color: starCol.color,
+        coreColor: starCol.coreColor,
+        noStun: true,
+        isRainbow: starCol.isRainbow,
+        visual: 'star_small',
+        damageOverride: sp.damage,
+      });
+    }
+  };
+
   for (let i = state.projectiles.length - 1; i >= 0; i--) {
     const p = state.projectiles[i];
     const isFirstFrame = p.life === p.maxLife;
     const prevX = p.x;
-    if (!isFirstFrame) {
+    const attacker = state.fighters[p.owner];
+    const defender = state.fighters[p.owner === 0 ? 1 : 0];
+
+    if (p.orbitScatterFrames !== undefined && p.orbitScatterFrames > 0) {
+      // 环绕星幕前段：大星刚爆裂 -> 前 7 帧向外四散弹开，后 11 帧被猫猫吸引聚拢到环绕轨道！
+      p.orbitScatterFrames--;
+      const maxSc = p.orbitScatterMaxFrames ?? 18;
+      const elapsed = maxSc - p.orbitScatterFrames;
+      p.orbitAngle = (p.orbitAngle ?? 0) + (p.orbitSpeed ?? 0.12) * 0.65;
+      const r = p.orbitRadius ?? 72;
+      const yScale = p.orbitYScale ?? 0.46;
+      const targetX = attacker.x + Math.cos(p.orbitAngle) * r;
+      const targetY = clamp(
+        attacker.y + Math.sin(p.orbitAngle) * r * yScale,
+        ARENA_MIN_Y - 24,
+        ARENA_MAX_Y + 24,
+      );
+      const targetZ = attacker.z + (p.orbitZOffset ?? 60);
+
+      if (elapsed <= 7) {
+        p.x += p.vx;
+        p.y += p.vy ?? 0;
+        p.z = Math.max(14, p.z + (p.vz ?? 0));
+        p.vx *= 0.88;
+        if (p.vy !== undefined) p.vy *= 0.88;
+        if (p.vz !== undefined) p.vz = p.vz * 0.88 - 0.18;
+      } else {
+        // 引力吸拢阶段：平滑加速飞向猫猫身周环绕轨道
+        const pull = 0.24 + ((elapsed - 7) / Math.max(1, maxSc - 7)) * 0.42;
+        const dx = targetX - p.x;
+        const dy = targetY - p.y;
+        const dz = targetZ - p.z;
+        p.vx = dx * pull;
+        p.vy = dy * pull;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.z += dz * pull;
+      }
+      if (p.orbitScatterFrames === 0) {
+        p.vx = 0;
+        p.vy = 0;
+        p.vz = 0;
+      }
+    } else if (p.orbitFrames !== undefined && p.orbitFrames > 0) {
+      // 环绕星幕蓄势期：绕施法者高速旋转
+      p.orbitFrames--;
+      p.orbitAngle = (p.orbitAngle ?? 0) + (p.orbitSpeed ?? 0.12);
+      const r = p.orbitRadius ?? 72;
+      const yScale = p.orbitYScale ?? 0.46;
+      p.x = attacker.x + Math.cos(p.orbitAngle) * r;
+      p.y = clamp(
+        attacker.y + Math.sin(p.orbitAngle) * r * yScale,
+        ARENA_MIN_Y - 24,
+        ARENA_MAX_Y + 24,
+      );
+      p.z = attacker.z + (p.orbitZOffset ?? 60);
+      if (p.orbitFrames === 0) {
+        // 环绕结束，沿当前方向向外放射飞出
+        const launchSpd = p.orbitLaunchSpeed ?? 10.5;
+        p.vx = Math.cos(p.orbitAngle) * launchSpd;
+        p.vy = Math.sin(p.orbitAngle) * launchSpd * 0.52;
+        p.facing = p.vx >= 0 ? 1 : -1;
+      }
+    } else if (!isFirstFrame) {
       p.x += p.vx;
       if (p.vy) p.y += p.vy;
+      if (p.vz) {
+        p.z += p.vz;
+        if (p.z <= 8) {
+          p.z = 8;
+          p.life = 0;
+        }
+      }
+      if (p.spiralAmp) {
+        p.age = (p.age ?? 0) + 1;
+        p.z = Math.max(
+          16,
+          (p.baseZ ?? 86) + Math.sin(p.age * (p.spiralFreq ?? 0.34) + (p.spiralPhase ?? 0)) * p.spiralAmp,
+        );
+      }
     }
     p.life--;
 
-    const attacker = state.fighters[p.owner];
-    const defender = state.fighters[p.owner === 0 ? 1 : 0];
     const baseBox = getProjectileHitbox(p);
     // 扫掠包围盒：首帧覆盖角色胸前到枪口/刀尖防贴身穿模，飞行中覆盖 prevX->p.x 防高速弹体跳帧漏判
     const sweepOriginX =
-      isFirstFrame && !p.isDanmaku
+      isFirstFrame && !p.isDanmaku && !p.noStun
         ? attacker.x + p.facing * 14
         : prevX;
     const sweepMinX = Math.min(sweepOriginX, p.x) - p.width / 2;
@@ -2476,7 +2907,7 @@ function resolveCombatHits(state: GameState): void {
 
     // PVE 擦弹机制：玩家瞬步无敌期间穿过弹幕，触发擦弹回能 +0.5！
     if (
-      p.isDanmaku &&
+      (p.isDanmaku || p.noStun) &&
       !p.grazed &&
       !p.hitDone &&
       defender.dashFrames > 0 &&
@@ -2485,23 +2916,26 @@ function resolveCombatHits(state: GameState): void {
       Math.abs(p.y - defender.y) < 38
     ) {
       p.grazed = true;
-      defender.energy = roundEnergy(Math.min(defender.maxEnergy, defender.energy + 0.5));
-      if (defender.pveEnhancedAction) {
-        defender.counter3AWindowFrames = 45;
+      if (p.isDanmaku) {
+        defender.energy = roundEnergy(Math.min(defender.maxEnergy, defender.energy + 0.5));
+        if (defender.pveEnhancedAction) {
+          defender.counter3AWindowFrames = 45;
+        }
+        pushEffect(
+          state,
+          'floatingText',
+          defender.x,
+          defender.y,
+          defender.z + 132,
+          24,
+          '#fde047',
+          defender.pveEnhancedAction ? '闪避反击 +0.5能 →3A' : '擦弹 +0.5能!',
+        );
       }
-      pushEffect(
-        state,
-        'floatingText',
-        defender.x,
-        defender.y,
-        defender.z + 132,
-        24,
-        '#fde047',
-        defender.pveEnhancedAction ? '闪避反击 +0.5能 →3A' : '擦弹 +0.5能!',
-      );
     }
 
-    if (!p.hitDone && boxesOverlap3D(pBox, hurtbox)) {
+    const blockedByDanmakuIFrame = Boolean(p.noStun && defender.danmakuHitCooldown > 0);
+    if (!p.hitDone && !blockedByDanmakuIFrame && boxesOverlap3D(pBox, hurtbox)) {
       const baseMove = p.moveOverride ?? getFighterMove(attacker, p.skillId);
       const move: SkillMove = p.isDanmaku
         ? {
@@ -2517,14 +2951,32 @@ function resolveCombatHits(state: GameState): void {
             flatEnergyGain: 0,
             shake: 2,
           }
-        : p.damageOverride !== undefined
-          ? { ...baseMove, damage: p.damageOverride }
-          : baseMove;
+        : p.noStun
+          ? {
+              ...baseMove,
+              damage: p.damageOverride ?? baseMove.damage,
+              knockbackX: 1.8,
+              launchZ: 0,
+              hitstun: 0,
+              noStun: true,
+              hitstop: 0,
+              protectionGain: 0,
+              energyGainMultiplier: 0,
+              flatEnergyGain: 0,
+              shake: 1.2,
+            }
+          : p.damageOverride !== undefined
+            ? { ...baseMove, damage: p.damageOverride }
+            : baseMove;
 
       const wasPerfectGuard =
         defender.state === 'guard' && defender.guardHoldFrames <= PERFECT_GUARD_FRAMES;
       const hit = applyHit(state, attacker, defender, move, p.x, defender.y, p.z, p.x - p.vx);
       if (hit) {
+        if (p.noStun) {
+          // 短时多段弹幕命中保护（4 帧 ≈ 0.067s），防止 50+ 颗贴脸一帧瞬秒
+          defender.danmakuHitCooldown = 4;
+        }
         if (p.isDanmaku && wasPerfectGuard) {
           defender.energy = roundEnergy(Math.min(defender.maxEnergy, defender.energy + 0.5));
           pushEffect(
@@ -2538,6 +2990,12 @@ function resolveCombatHits(state: GameState): void {
             '清弹 +0.5能',
           );
         }
+        if (p.visual === 'star_small' || p.visual === 'star_large' || p.visual === 'star_spiral') {
+          pushEffect(state, 'starShatter', p.x, p.y, p.z, 16, p.color);
+        }
+        if (p.splitOnEnd) {
+          spawnStarSplit(p, attacker);
+        }
         p.hitDone = true;
         p.life = 0;
       }
@@ -2550,48 +3008,177 @@ function resolveCombatHits(state: GameState): void {
       p.y < ARENA_MIN_Y - 120 ||
       p.y > ARENA_MAX_Y + 120
     ) {
+      if (!p.hitDone) {
+        if (p.splitOnEnd) {
+          spawnStarSplit(p, attacker);
+        } else if (p.visual === 'star_small' || p.visual === 'star_large') {
+          pushEffect(state, 'starShatter', p.x, p.y, p.z, 14, p.color);
+        }
+      }
       state.projectiles.splice(i, 1);
     }
   }
 
-  // 地面预警轰炸 / 领域猫爪落击结算
+  // 地面预警轰炸 / 领域猫爪落击 / 猫猫流星天降 / 星云领域巨星五角星爆炸结算
   for (let i = state.warningZones.length - 1; i >= 0; i--) {
     const wz = state.warningZones[i];
     wz.timer--;
     if (wz.timer <= 0) {
       const attacker = state.fighters[wz.owner];
       const defender = state.fighters[wz.owner === 0 ? 1 : 0];
+      if (wz.kind === 'star_orbit_seed') {
+        // 2 技大星星坠落砸地 -> 爆裂出 18 颗小星星（3 颗共 54 颗）先向外炸开再被吸引回身周环绕旋转
+        const seedIdx = wz.orbitSeedIndex ?? 0;
+        const count = wz.orbitSeedCount ?? 18;
+        const dmg = wz.orbitStarDamage ?? 6;
+        const orbitDur = wz.orbitDurationFrames ?? 36;
+        const launchSpd = wz.orbitLaunchSpeed ?? 10.6;
+        pushEffect(state, 'starShatter', wz.x, wz.y, 28, 18, wz.color);
+        state.screenShake = Math.max(state.screenShake, 4);
+        for (let k = 0; k < count; k++) {
+          const globalIdx = seedIdx * count + k;
+          const isInner = globalIdx % 2 === 0;
+          const burstAngle = (k / count) * Math.PI * 2 + seedIdx * 0.55;
+          const burstSpd = 4.2 + ((k * 7 + seedIdx * 3) % 5) * 0.9;
+          const orbitAngle = (globalIdx / 54) * Math.PI * 2;
+          const radius = isInner ? 58 : 96;
+          const orbitSpeed = isInner ? 0.135 : -0.098;
+          const zOff = isInner ? 58 + (k % 3) * 14 : 44 + (k % 4) * 15;
+          const starCol = pickMaomaoStarColor(attacker, globalIdx);
+          state.projectiles.push({
+            id: state.nextEntityId++,
+            owner: wz.owner,
+            skillId: 'skill2',
+            x: wz.x,
+            y: wz.y,
+            z: 28,
+            vx: Math.cos(burstAngle) * burstSpd,
+            vy: Math.sin(burstAngle) * burstSpd * 0.45,
+            vz: 3.2 + (k % 4) * 0.9,
+            facing: attacker.facing,
+            width: 22,
+            height: 22,
+            depthY: 26,
+            life: 18 + orbitDur + 62,
+            maxLife: 18 + orbitDur + 62,
+            hitDone: false,
+            color: starCol.color,
+            coreColor: starCol.coreColor,
+            noStun: true,
+            isRainbow: starCol.isRainbow,
+            visual: 'star_orbit',
+            damageOverride: dmg,
+            orbitScatterFrames: 18,
+            orbitScatterMaxFrames: 18,
+            orbitFrames: orbitDur + (isInner ? 0 : 8),
+            orbitAngle,
+            orbitRadius: radius,
+            orbitSpeed,
+            orbitLaunchSpeed: launchSpd * (isInner ? 1.06 : 0.94),
+            orbitZOffset: zOff,
+            orbitYScale: 0.46,
+          });
+        }
+        state.warningZones.splice(i, 1);
+        continue;
+      }
+
       const isCatClaw = wz.kind === 'cat_claw';
+      const isStarMeteor = wz.kind === 'star_meteor';
+      const isNebulaGiant = wz.kind === 'nebula_giant_star';
+      const fxKind = isCatClaw
+        ? 'catClawStrike'
+        : isStarMeteor || isNebulaGiant
+          ? 'starMeteorImpact'
+          : 'sonicBomb';
       pushEffect(
         state,
-        isCatClaw ? 'catClawStrike' : 'sonicBomb',
+        fxKind,
         wz.x,
         wz.y,
-        isCatClaw ? 24 : 48,
-        isCatClaw ? 22 : 20,
+        isCatClaw ? 24 : isStarMeteor || isNebulaGiant ? 36 : 48,
+        isNebulaGiant ? 26 : isCatClaw ? 22 : 20,
         wz.color,
         undefined,
         attacker.facing,
       );
-      state.screenShake = Math.max(state.screenShake, isCatClaw ? 6 : 5);
+      state.screenShake = Math.max(state.screenShake, isNebulaGiant ? 7 : isStarMeteor ? 6 : isCatClaw ? 6 : 5);
       const normX = (defender.x - wz.x) / wz.radiusX;
       const normY = (defender.y - wz.y) / wz.radiusY;
-      if (normX * normX + normY * normY <= 1.05 && defender.z < (isCatClaw ? 105 : 75)) {
+      const zCap = isCatClaw ? 105 : isStarMeteor || isNebulaGiant ? 115 : 75;
+      if (normX * normX + normY * normY <= 1.05 && defender.z < zCap) {
         const blastMove: SkillMove = {
-          ...getFighterMove(attacker, 'atk1'),
+          ...getFighterMove(attacker, isStarMeteor ? 'skill1' : 'atk1'),
           damage: wz.damage,
-          knockbackX: wz.noStun ? 2.5 : 5.0,
-          launchZ: 0,
-          hitstun: wz.noStun ? 0 : 8,
+          knockbackX: wz.noStun ? 2.5 : isStarMeteor ? 5.5 : 5.0,
+          launchZ: isStarMeteor ? 6.5 : 0,
+          hitstun: wz.noStun ? 0 : isStarMeteor ? 18 : 8,
           noStun: Boolean(wz.noStun),
-          hitstop: wz.noStun ? 2 : 2,
-          protectionGain: 0,
+          hitstop: wz.noStun ? 2 : isStarMeteor ? 4 : 2,
+          protectionGain: isStarMeteor ? 6 : 0,
           energyGainMultiplier: 0,
           flatEnergyGain: 0,
           canHitGround: true,
-          shake: isCatClaw ? 5 : 4,
+          shake: isStarMeteor ? 6 : isCatClaw ? 5 : 4,
         };
         applyHit(state, attacker, defender, blastMove, wz.x, wz.y, 40, wz.x);
+      }
+
+      // 星云领域每秒巨星落地爆炸：分裂出 25 颗射速均不相等的彩色星星，扩散勾勒出「巨大手绘五角星」！
+      if (isNebulaGiant) {
+        const starDmg = wz.pentagramStarDamage ?? 12;
+        const rotOffset = ((wz.id * 0.41) % (Math.PI * 2)) - Math.PI * 0.5;
+        // 5 个顶点按一笔手绘五角星顺序连线：0 -> 2 -> 4 -> 1 -> 3 -> 0
+        const verts: [number, number][] = [];
+        for (let v = 0; v < 5; v++) {
+          const a = rotOffset + (v * Math.PI * 2) / 5;
+          verts.push([Math.cos(a), Math.sin(a)]);
+        }
+        const edgeOrder: [number, number][] = [
+          [0, 2],
+          [2, 4],
+          [4, 1],
+          [1, 3],
+          [3, 0],
+        ];
+        const samplesPerEdge = 5; // 5 条边 × 5 颗 = 25 颗，每颗到中心距离不同 -> 射速均不相等！
+        const baseSpeed = 8.4;
+        for (let eIdx = 0; eIdx < edgeOrder.length; eIdx++) {
+          const [aIdx, bIdx] = edgeOrder[eIdx];
+          const [ax, ay] = verts[aIdx];
+          const [bx, by] = verts[bIdx];
+          const edgeColor = MAOMAO_RAINBOW_COLORS[eIdx % MAOMAO_RAINBOW_COLORS.length];
+          for (let s = 0; s < samplesPerEdge; s++) {
+            const t = (s + 0.15) / samplesPerEdge;
+            // 轻微手绘感微扰，让每颗星星射速严格各不相同
+            const handJitter = 1 + ((eIdx * 7 + s * 11) % 5 - 2) * 0.018;
+            const px = (ax + (bx - ax) * t) * handJitter;
+            const py = (ay + (by - ay) * t) * handJitter;
+            state.projectiles.push({
+              id: state.nextEntityId++,
+              owner: wz.owner,
+              skillId: 'skill3',
+              x: wz.x,
+              y: wz.y,
+              z: 52,
+              vx: px * baseSpeed,
+              vy: py * baseSpeed * 0.56,
+              facing: px >= 0 ? 1 : -1,
+              width: 24,
+              height: 24,
+              depthY: 26,
+              life: 72,
+              maxLife: 72,
+              hitDone: false,
+              color: edgeColor,
+              coreColor: '#FFFFFF',
+              noStun: true,
+              isRainbow: true,
+              visual: 'star_pentagram',
+              damageOverride: starDmg,
+            });
+          }
+        }
       }
       state.warningZones.splice(i, 1);
     }

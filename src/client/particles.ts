@@ -3,7 +3,7 @@
  * 固定粒子池上限，超限时覆盖最旧粒子；每个游戏帧最多更新一次。
  */
 
-type ParticleShape = 'dot' | 'streak' | 'ring' | 'shard' | 'star' | 'note' | 'petal' | 'mist' | 'casing' | 'diamond';
+type ParticleShape = 'dot' | 'streak' | 'ring' | 'shard' | 'star' | 'star5' | 'note' | 'petal' | 'mist' | 'casing' | 'diamond';
 
 interface Particle {
   shape: ParticleShape;
@@ -134,6 +134,26 @@ export function drawParticles(ctx: CanvasRenderingContext2D): void {
       ctx.lineTo(-inner, inner);
       ctx.lineTo(-s, 0);
       ctx.lineTo(-inner, -inner);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    } else if (p.shape === 'star5') {
+      // 现代二次元五角星碎片（朝凪猫猫专属，轻量 10 顶点绘制）
+      const s = Math.max(1.5, size);
+      const inner = s * 0.44;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const r = k % 2 === 0 ? s : inner;
+        const a = -Math.PI / 2 + (k * Math.PI) / 5;
+        const px = Math.cos(a) * r;
+        const py = Math.sin(a) * r;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
       ctx.closePath();
       ctx.fill();
       ctx.restore();
@@ -2083,5 +2103,255 @@ export function emitMiyaBonusEnergyAmbient(x: number, y: number, stacks: number)
     alpha: 0.68,
     rot: a,
     spin: 0.1,
+  });
+}
+
+// ───────────── 朝凪猫猫专属发射器（常态暖金璀璨星尘 / 领域五彩星云粒子） ─────────────
+
+export const MAOMAO_GOLD = '#FACC15';
+export const MAOMAO_GOLD_BRIGHT = '#FEF08A';
+export const MAOMAO_AMBER = '#F59E0B';
+export const MAOMAO_CREAM = '#FFFBEB';
+
+const MAOMAO_GOLD_PALETTE = [MAOMAO_CREAM, MAOMAO_GOLD_BRIGHT, MAOMAO_GOLD, MAOMAO_AMBER];
+const MAOMAO_RAINBOW_PALETTE = ['#F472B6', '#38BDF8', '#C084FC', '#FDE047', '#34D399', '#FFFFFF'];
+
+const pickMaomaoColor = (rainbow: boolean): string => {
+  const pal = rainbow ? MAOMAO_RAINBOW_PALETTE : MAOMAO_GOLD_PALETTE;
+  return pal[(Math.random() * pal.length) | 0];
+};
+
+/** 哈气吐星口部星火与轻雾（1A / 2A / 3A / 5A / 空A 瞬间喷发）。 */
+export function emitMaomaoBreath(
+  x: number,
+  y: number,
+  dir: number,
+  rainbow: boolean,
+  strong = false,
+): void {
+  const n = strong ? 10 : 5;
+  for (let i = 0; i < n; i++) {
+    const spread = rand(-0.65, 0.65);
+    const spd = rand(2.4, strong ? 7.5 : 5.2);
+    const shape: ParticleShape = i % 3 === 0 ? 'star5' : i % 3 === 1 ? 'star' : 'dot';
+    spawn({
+      shape,
+      x: x + dir * rand(0, 8),
+      y: y + rand(-6, 6),
+      vx: Math.cos(spread) * spd * dir,
+      vy: Math.sin(spread) * spd - rand(0.2, 1.0),
+      gravity: 0.04,
+      drag: 0.92,
+      life: rand(12, strong ? 24 : 18),
+      size0: shape === 'dot' ? rand(2.2, 4.0) : rand(4.2, strong ? 7.8 : 6.0),
+      size1: 0.6,
+      color: pickMaomaoColor(rainbow),
+      alpha: 0.9,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.24, 0.24),
+    });
+  }
+  spawn({
+    shape: 'ring',
+    x: x + dir * 6,
+    y,
+    life: 11,
+    size0: strong ? 44 : 26,
+    size1: 6,
+    color: pickMaomaoColor(rainbow),
+    alpha: 0.72,
+    ringAspect: 1.25,
+  });
+}
+
+/** 星星飞行道具流光尾迹（海量弹幕会降低调用频率以稳 60FPS）。 */
+export function emitMaomaoStarTrail(
+  x: number,
+  y: number,
+  vx: number,
+  vy: number,
+  rainbow: boolean,
+  big = false,
+): void {
+  const n = big ? 2 : 1;
+  for (let i = 0; i < n; i++) {
+    const shape: ParticleShape =
+      Math.random() < (big ? 0.45 : 0.28) ? 'star5' : Math.random() < 0.5 ? 'star' : 'dot';
+    spawn({
+      shape,
+      x: x - vx * rand(0.2, 0.9) + rand(-6, 6),
+      y: y - vy * rand(0.2, 0.9) + rand(-6, 6),
+      vx: -vx * 0.12 + rand(-0.6, 0.6),
+      vy: -vy * 0.12 + rand(-0.6, 0.4),
+      gravity: 0.015,
+      drag: 0.94,
+      life: rand(10, big ? 20 : 14),
+      size0: shape === 'dot' ? rand(1.8, big ? 3.8 : 2.8) : rand(3.2, big ? 6.5 : 4.8),
+      size1: 0.4,
+      color: pickMaomaoColor(rainbow),
+      alpha: big ? 0.86 : 0.72,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.18, 0.18),
+    });
+  }
+}
+
+/** 吐星命中/消散破碎：星尘碎片 + 五角星碎屑 + 闪烁扩散环。 */
+export function emitMaomaoStarShatter(
+  x: number,
+  y: number,
+  rainbow: boolean,
+  count = 14,
+): void {
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2 + rand(-0.22, 0.22);
+    const s = rand(1.8, 6.4);
+    const shape: ParticleShape = i % 3 === 0 ? 'star5' : i % 3 === 1 ? 'shard' : 'star';
+    spawn({
+      shape,
+      x,
+      y,
+      vx: Math.cos(a) * s,
+      vy: Math.sin(a) * s - 0.8,
+      gravity: 0.12,
+      drag: 0.92,
+      life: rand(14, 24),
+      size0: shape === 'shard' ? rand(3.5, 6.2) : rand(3.8, 6.8),
+      size1: 0.6,
+      color: pickMaomaoColor(rainbow),
+      alpha: 0.92,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.32, 0.32),
+    });
+  }
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 12,
+    size0: 46,
+    size1: 8,
+    color: rainbow ? '#F472B6' : MAOMAO_GOLD_BRIGHT,
+    alpha: 0.78,
+    ringAspect: 0.92,
+  });
+}
+
+/** 4A 蓄力呼吸：周身金色/彩色星屑螺旋吸聚向嘴边。 */
+export function emitMaomaoCharge(x: number, y: number, p: number, rainbow: boolean): void {
+  const n = 2 + ((p * 2) | 0);
+  for (let i = 0; i < n; i++) {
+    const a = rand(0, Math.PI * 2);
+    const d = rand(46, 92) * (1.15 - p * 0.45);
+    const life = 12;
+    spawn({
+      shape: i % 2 === 0 ? 'star5' : 'star',
+      x: x + Math.cos(a) * d,
+      y: y + Math.sin(a) * d * 0.75,
+      vx: (-Math.cos(a) * d) / life,
+      vy: (-Math.sin(a) * d * 0.75) / life,
+      drag: 1,
+      life,
+      size0: rand(3.4, 5.8),
+      size1: 1.0,
+      color: pickMaomaoColor(rainbow),
+      alpha: 0.88,
+      rot: a,
+      spin: 0.22,
+    });
+  }
+}
+
+/** 流星天降 / 领域巨星砸地爆散：双层星环 + 高速星火与五角星碎片。 */
+export function emitMaomaoMeteorImpact(x: number, y: number, rainbow: boolean): void {
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 16,
+    size0: 112,
+    size1: 16,
+    color: rainbow ? '#38BDF8' : MAOMAO_CREAM,
+    alpha: 0.9,
+  });
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 24,
+    size0: 158,
+    size1: 24,
+    color: rainbow ? '#F472B6' : MAOMAO_GOLD,
+    alpha: 0.65,
+  });
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * Math.PI * 2 + rand(-0.15, 0.15);
+    const s = rand(2.5, 8.6);
+    const shape: ParticleShape = i % 3 === 0 ? 'star5' : i % 3 === 1 ? 'streak' : 'star';
+    spawn({
+      shape,
+      x: x + rand(-12, 12),
+      y: y - rand(0, 14),
+      vx: Math.cos(a) * s,
+      vy: Math.sin(a) * s * 0.6 - rand(1.6, 5.2),
+      gravity: 0.24,
+      drag: 0.94,
+      life: rand(16, 28),
+      size0: shape === 'streak' ? rand(2.4, 4.2) : rand(4.5, 8.0),
+      size1: 0.7,
+      color: pickMaomaoColor(rainbow),
+      alpha: 0.94,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.28, 0.28),
+    });
+  }
+}
+
+/** 领域展开·星云迸发：全屏五彩星云爆发。 */
+export function emitMaomaoNebulaBurst(x: number, y: number): void {
+  spawn({ shape: 'ring', x, y, life: 20, size0: 160, size1: 18, color: '#FDE047', alpha: 0.92, ringAspect: 0.95 });
+  spawn({ shape: 'ring', x, y, life: 28, size0: 230, size1: 26, color: '#F472B6', alpha: 0.72, ringAspect: 0.95 });
+  spawn({ shape: 'ring', x, y, life: 34, size0: 290, size1: 32, color: '#38BDF8', alpha: 0.55, ringAspect: 0.95 });
+  for (let i = 0; i < 36; i++) {
+    const a = (i / 36) * Math.PI * 2 + rand(-0.1, 0.1);
+    const s = rand(3.2, 11.2);
+    const shape: ParticleShape = i % 3 === 0 ? 'star5' : i % 3 === 1 ? 'star' : 'streak';
+    spawn({
+      shape,
+      x,
+      y,
+      vx: Math.cos(a) * s,
+      vy: Math.sin(a) * s,
+      gravity: 0.02,
+      drag: 0.93,
+      life: rand(22, 38),
+      size0: shape === 'streak' ? rand(2.6, 4.4) : rand(5.2, 9.6),
+      size1: 0.8,
+      color: pickMaomaoColor(true),
+      alpha: 0.95,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.25, 0.25),
+    });
+  }
+}
+
+/** 领域展开期间角色周身飘散的五彩星尘。 */
+export function emitMaomaoDomainAmbient(x: number, y: number): void {
+  const shape: ParticleShape = Math.random() < 0.5 ? 'star5' : 'star';
+  spawn({
+    shape,
+    x: x + rand(-38, 38),
+    y: y - rand(8, 96),
+    vx: rand(-0.5, 0.5),
+    vy: -rand(0.9, 2.1),
+    gravity: -0.012,
+    drag: 0.98,
+    life: rand(20, 34),
+    size0: rand(3.6, 6.2),
+    size1: 0.5,
+    color: pickMaomaoColor(true),
+    alpha: 0.82,
+    rot: rand(0, Math.PI * 2),
+    spin: rand(-0.14, 0.14),
   });
 }

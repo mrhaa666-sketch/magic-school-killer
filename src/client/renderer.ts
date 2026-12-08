@@ -36,6 +36,13 @@ import {
   emitChenSwordPrep,
   emitChenSwordSlash,
   emitChenWeakenedWisp,
+  emitMaomaoBreath,
+  emitMaomaoCharge,
+  emitMaomaoDomainAmbient,
+  emitMaomaoMeteorImpact,
+  emitMaomaoNebulaBurst,
+  emitMaomaoStarShatter,
+  emitMaomaoStarTrail,
   emitMiyaBladeSlash,
   emitMiyaBonusEnergyAmbient,
   emitMiyaBonusEnergyGain,
@@ -150,6 +157,127 @@ function stepBeishengParticles(state: GameState): void {
     }
   }
   if (seenEffectIds.size > 600) seenEffectIds.clear();
+}
+
+// ───────────── 朝凪猫猫专属粒子与星云轻闪驱动（独立隔离，不影响现有角色） ─────────────
+let lastMaomaoParticleFrame = -1;
+const seenMaomaoEffectIds = new Set<number>();
+let maomaoScreenFlashAlpha = 0;
+let maomaoScreenFlashColor = '#FEF08A';
+
+function triggerMaomaoFlash(alpha: number, color = '#FEF08A'): void {
+  if (alpha > maomaoScreenFlashAlpha) {
+    maomaoScreenFlashAlpha = alpha;
+    maomaoScreenFlashColor = color;
+  }
+}
+
+function drawMaomaoScreenFlash(ctx: CanvasRenderingContext2D): void {
+  if (maomaoScreenFlashAlpha <= 0.004) return;
+  ctx.save();
+  ctx.fillStyle = maomaoScreenFlashColor;
+  ctx.globalAlpha = maomaoScreenFlashAlpha;
+  ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+  ctx.restore();
+}
+
+function stepMaomaoParticles(state: GameState): void {
+  if (state.frame === lastMaomaoParticleFrame) return;
+  if (state.frame < lastMaomaoParticleFrame) {
+    seenMaomaoEffectIds.clear();
+    maomaoScreenFlashAlpha = 0;
+  }
+  lastMaomaoParticleFrame = state.frame;
+
+  if (maomaoScreenFlashAlpha > 0.004) {
+    maomaoScreenFlashAlpha *= 0.8;
+  } else {
+    maomaoScreenFlashAlpha = 0;
+  }
+
+  const maomaoIds = new Set<Fighter['id']>();
+  for (const f of state.fighters) {
+    if (f.config.visualStyle !== 'maomao') continue;
+    maomaoIds.add(f.id);
+    const rainbow = f.domainFrames > 0;
+    const baseY = f.y - f.z;
+    const dir = f.facing;
+    const mouthX = f.x + dir * 18;
+    const mouthY = baseY - 114;
+
+    // 领域展开期间常驻五彩星尘漂浮
+    if (rainbow && state.frame % 3 === 0) {
+      emitMaomaoDomainAmbient(f.x, baseY);
+    }
+
+    // 巨猫吐星雨期间，屏幕左侧猫嘴持续喷出轻星火
+    if (f.catHeadRainFrames > 0 && state.frame % 4 === 0) {
+      emitMaomaoBreath(76, (ARENA_MIN_Y + ARENA_MAX_Y) * 0.5 - 30, 1, rainbow, false);
+    }
+
+    if (f.state !== 'attack' || !f.currentSkill) continue;
+    const sf = f.stateFrame;
+    const move = getFighterMove(f, f.currentSkill);
+
+    if (f.currentSkill === 'atk1' && sf === 5) {
+      emitMaomaoBreath(mouthX, mouthY, dir, rainbow, false);
+    } else if (f.currentSkill === 'atk2' && (sf === 5 || sf === 9 || sf === 13)) {
+      emitMaomaoBreath(mouthX, mouthY, dir, rainbow, false);
+    } else if (f.currentSkill === 'atk3' && sf === 8) {
+      emitMaomaoBreath(mouthX, mouthY, dir, rainbow, true);
+    } else if (f.currentSkill === 'atk4' && sf >= 2 && sf <= (move.chargeFrames ?? 16)) {
+      emitMaomaoCharge(mouthX, mouthY, sf / Math.max(1, move.chargeFrames ?? 16), rainbow);
+    } else if (f.currentSkill === 'atk5') {
+      if (sf >= 2 && sf < 10) {
+        emitMaomaoCharge(mouthX, mouthY, sf / 10, rainbow);
+      } else if (sf === 10) {
+        emitMaomaoBreath(mouthX, mouthY, dir, rainbow, true);
+        triggerMaomaoFlash(0.12, rainbow ? '#F472B6' : '#FEF08A');
+      }
+    } else if (f.currentSkill === 'airAtk' && sf === 6) {
+      emitMaomaoBreath(mouthX, mouthY + 10, dir, rainbow, false);
+    } else if (f.currentSkill === 'skill1' && (sf === 6 || sf === 13 || sf === 20)) {
+      emitMaomaoStarShatter(f.x, baseY - 108, rainbow, 8);
+    } else if (f.currentSkill === 'skill2' && sf === 8) {
+      emitMaomaoStarShatter(f.x, baseY - 72, rainbow, 18);
+      triggerMaomaoFlash(0.14, rainbow ? '#38BDF8' : '#FEF08A');
+    } else if (f.currentSkill === 'skill3' && sf === 10) {
+      emitMaomaoBreath(82, (ARENA_MIN_Y + ARENA_MAX_Y) * 0.5 - 30, 1, rainbow, true);
+      triggerMaomaoFlash(0.16, rainbow ? '#C084FC' : '#FDE047');
+    }
+  }
+
+  // 星星弹幕流光尾迹（主星每帧发；海量 50+ 环绕/弹幕雨/五角星按模采样，稳 60FPS）
+  for (const p of state.projectiles) {
+    if (!maomaoIds.has(p.owner)) continue;
+    const py = p.y - p.z;
+    const isBig = p.visual === 'star_large';
+    const isDense =
+      p.visual === 'star_orbit' || p.visual === 'star_rain' || p.visual === 'star_pentagram';
+    if (isDense) {
+      if ((p.id + state.frame) % 6 !== 0) continue;
+    } else if (!isBig && (p.id + state.frame) % 2 !== 0) {
+      continue;
+    }
+    emitMaomaoStarTrail(p.x, py, p.vx, p.vy ?? 0, Boolean(p.isRainbow), isBig);
+  }
+
+  // 响应猫猫专属破碎 / 流星砸地 / 领域展开特效事件
+  for (const e of state.effects) {
+    if (seenMaomaoEffectIds.has(e.id)) continue;
+    seenMaomaoEffectIds.add(e.id);
+    const rainbow = e.color !== '#FACC15' && e.color !== '#FEF08A' && e.color !== '#FDE047';
+    if (e.kind === 'starShatter') {
+      emitMaomaoStarShatter(e.x, e.y - e.z, rainbow, 14);
+    } else if (e.kind === 'starMeteorImpact') {
+      emitMaomaoMeteorImpact(e.x, e.y, rainbow);
+      triggerMaomaoFlash(0.14, e.color);
+    } else if (e.kind === 'nebulaBurst') {
+      emitMaomaoNebulaBurst(e.x, e.y - e.z);
+      triggerMaomaoFlash(0.28, '#F472B6');
+    }
+  }
+  if (seenMaomaoEffectIds.size > 600) seenMaomaoEffectIds.clear();
 }
 
 // ───────────── 月城 恬溪粒子、穿身残影与轻闪驱动（独立隔离，不影响北笙等角色）─────────────
@@ -1119,10 +1247,14 @@ export function renderGame(
     ctx.translate(sx, sy);
   }
 
-  // 独立领域「领域·猫野大行军」开启时直接替换整个战斗场地为专属猫神社结界，结束时自动恢复原场地
+  // 独立领域开启时替换整个战斗场地（辰：猫野大行军 / 猫猫：星云迸发），结束时自动恢复原场地
   const domainCaster = state.fighters.find((f) => f.domainFrames > 0);
   if (domainCaster) {
-    drawCatDomainStage(ctx, domainCaster, state.frame);
+    if (domainCaster.config.domainSkill?.kind === 'star_nebula') {
+      drawNebulaDomainStage(ctx, domainCaster, state.frame);
+    } else {
+      drawCatDomainStage(ctx, domainCaster, state.frame);
+    }
   } else {
     drawArenaBackground(ctx, options.stageTheme ?? 'rooftop', state.frame);
   }
@@ -1188,6 +1320,13 @@ export function renderGame(
     }
   }
 
+  // 朝凪猫猫 3 技能：屏幕最左端巨大黄色猫头演出（画在人物/弹幕侧方，吐出可躲避弹幕雨）
+  for (const f of state.fighters) {
+    if (f.catHeadRainFrames > 0) {
+      drawGiantCatHeadLeft(ctx, f, state.frame);
+    }
+  }
+
   // 前景特效（受击火花、完挡金光、破防碎盾、大招横幅、飘字）
   for (const e of state.effects) {
     if (e.kind !== 'dashAfterimage') {
@@ -1195,14 +1334,16 @@ export function renderGame(
     }
   }
 
-  // 北笙、恬溪、辰与未夜动态粒子（画在特效之上、HUD 之下）
+  // 北笙、恬溪、辰、未夜与猫猫动态粒子（画在特效之上、HUD 之下）
   stepBeishengParticles(state);
   stepTianxiParticles(state);
   stepChenParticles(state);
   stepMiyaParticles(state);
+  stepMaomaoParticles(state);
   drawParticles(ctx);
   drawTianxiScreenFlash(ctx);
   drawChenScreenFlash(ctx);
+  drawMaomaoScreenFlash(ctx);
 
   if (options.showHitboxes) {
     drawDebugBoxes(ctx, state);
@@ -1743,6 +1884,360 @@ function drawCatDomainStage(
   ctx.restore();
 }
 
+function drawStar5Path(ctx: CanvasRenderingContext2D, r: number, innerRatio = 0.44): void {
+  const inner = r * innerRatio;
+  ctx.beginPath();
+  for (let k = 0; k < 10; k++) {
+    const rad = k % 2 === 0 ? r : inner;
+    const a = -Math.PI / 2 + (k * Math.PI) / 5;
+    const px = Math.cos(a) * rad;
+    const py = Math.sin(a) * rad;
+    if (k === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+/** 朝凪猫猫独立领域「领域展开·星云迸发」：深邃宇宙星云穹顶 + 旋转星环 + 极光星带 + 地面星光倒影 */
+function drawNebulaDomainStage(
+  ctx: CanvasRenderingContext2D,
+  caster: Fighter,
+  frame: number,
+): void {
+  const fade = Math.min(1, caster.domainFrames / 20);
+  const nebulaColors = ['#F472B6', '#38BDF8', '#C084FC', '#FDE047', '#34D399'];
+  ctx.save();
+
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, ARENA_MIN_Y + 30);
+  skyGrad.addColorStop(0, '#07081C');
+  skyGrad.addColorStop(0.42, '#16113A');
+  skyGrad.addColorStop(0.78, '#2C1754');
+  skyGrad.addColorStop(1, '#1E2452');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, STAGE_WIDTH, ARENA_MIN_Y + 30);
+
+  const clouds: Array<[number, number, number, string]> = [
+    [260 + Math.sin(frame * 0.01) * 28, 128, 220, 'rgba(244, 114, 182, 0.24)'],
+    [640 + Math.cos(frame * 0.008) * 32, 152, 265, 'rgba(192, 132, 252, 0.26)'],
+    [1010 + Math.sin(frame * 0.012 + 1.5) * 26, 134, 230, 'rgba(56, 189, 248, 0.24)'],
+    [480, 245, 200, 'rgba(253, 224, 71, 0.12)'],
+  ];
+  for (const [cx, cy, rad, col] of clouds) {
+    const g = ctx.createRadialGradient(cx, cy, 16, cx, cy, rad);
+    g.addColorStop(0, col);
+    g.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const coreX = STAGE_WIDTH * 0.5;
+  const coreY = 156;
+  const order = [0, 2, 4, 1, 3, 0];
+  ctx.save();
+  ctx.translate(coreX, coreY);
+  ctx.rotate(frame * 0.007);
+  ctx.strokeStyle = `rgba(253, 224, 71, ${0.42 * fade})`;
+  ctx.lineWidth = 2.4;
+  ctx.setLineDash([16, 10]);
+  ctx.beginPath();
+  ctx.arc(0, 0, 118, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.strokeStyle = `rgba(244, 114, 182, ${0.48 * fade})`;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  for (let i = 0; i < order.length; i++) {
+    const a = -Math.PI / 2 + (order[i] * Math.PI * 2) / 5;
+    const vx = Math.cos(a) * 96;
+    const vy = Math.sin(a) * 96;
+    if (i === 0) ctx.moveTo(vx, vy);
+    else ctx.lineTo(vx, vy);
+  }
+  ctx.stroke();
+  ctx.rotate(-frame * 0.015);
+  ctx.strokeStyle = `rgba(56, 189, 248, ${0.42 * fade})`;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(0, 0, 142, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.globalAlpha = 0.24 * fade;
+  ctx.strokeStyle = '#38BDF8';
+  ctx.lineWidth = 22;
+  ctx.beginPath();
+  ctx.moveTo(0, 268);
+  ctx.bezierCurveTo(
+    320,
+    210 + Math.sin(frame * 0.03) * 24,
+    820,
+    305 + Math.cos(frame * 0.025) * 24,
+    STAGE_WIDTH,
+    228,
+  );
+  ctx.stroke();
+  ctx.strokeStyle = '#F472B6';
+  ctx.lineWidth = 12;
+  ctx.beginPath();
+  ctx.moveTo(0, 286);
+  ctx.bezierCurveTo(
+    360,
+    236 + Math.cos(frame * 0.028) * 18,
+    860,
+    288 + Math.sin(frame * 0.032) * 18,
+    STAGE_WIDTH,
+    252,
+  );
+  ctx.stroke();
+  ctx.restore();
+
+  for (let i = 0; i < 36; i++) {
+    const sx = ((i * 197 + 43) % (STAGE_WIDTH - 40)) + 20;
+    const sy = ((i * 83 + 29) % (ARENA_MIN_Y - 36)) + 16;
+    const tw = 0.45 + 0.55 * Math.sin(frame * 0.09 + i * 1.7);
+    const r = i % 4 === 0 ? 5.2 : 2.6;
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.globalAlpha = tw * 0.82 * fade;
+    ctx.fillStyle = nebulaColors[i % nebulaColors.length];
+    if (i % 4 === 0) {
+      ctx.rotate(frame * 0.02 + i);
+      drawStar5Path(ctx, r, 0.44);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  const floorGrad = ctx.createLinearGradient(0, ARENA_MIN_Y, 0, STAGE_HEIGHT);
+  floorGrad.addColorStop(0, '#1B1945');
+  floorGrad.addColorStop(0.55, '#121030');
+  floorGrad.addColorStop(1, '#09071A');
+  ctx.fillStyle = floorGrad;
+  ctx.fillRect(0, ARENA_MIN_Y, STAGE_WIDTH, STAGE_HEIGHT - ARENA_MIN_Y);
+
+  const pulse = 0.84 + Math.sin(frame * 0.09) * 0.16;
+  ctx.save();
+  ctx.translate(STAGE_WIDTH / 2, (ARENA_MIN_Y + ARENA_MAX_Y) / 2);
+  ctx.strokeStyle = `rgba(192, 132, 252, ${0.42 * fade * pulse})`;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 280, 92, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = `rgba(56, 189, 248, ${0.32 * fade * pulse})`;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([16, 12]);
+  ctx.lineDashOffset = -frame * 1.4;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 320, 106, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.strokeStyle = `rgba(253, 224, 71, ${0.34 * fade * pulse})`;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  for (let i = 0; i < order.length; i++) {
+    const a = -Math.PI / 2 + frame * 0.004 + (order[i] * Math.PI * 2) / 5;
+    const vx = Math.cos(a) * 245;
+    const vy = Math.sin(a) * 80;
+    if (i === 0) ctx.moveTo(vx, vy);
+    else ctx.lineTo(vx, vy);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.strokeStyle = `rgba(244, 114, 182, ${0.72 * fade})`;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(ARENA_MIN_X, ARENA_MIN_Y);
+  ctx.lineTo(ARENA_MAX_X, ARENA_MIN_Y);
+  ctx.moveTo(ARENA_MIN_X, ARENA_MAX_Y);
+  ctx.lineTo(ARENA_MAX_X, ARENA_MAX_Y);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/** 朝凪猫猫 3 技能：屏幕最左端巨大二次元黄色猫头张嘴喷射弹幕雨 */
+function drawGiantCatHeadLeft(
+  ctx: CanvasRenderingContext2D,
+  caster: Fighter,
+  frame: number,
+): void {
+  const maxF = Math.max(1, caster.catHeadRainMaxFrames);
+  const rem = caster.catHeadRainFrames;
+  const elapsed = maxF - rem;
+  const enterT = Math.min(1, elapsed / 14);
+  const exitT = Math.min(1, rem / 16);
+  const slide = enterT * exitT;
+  const rainbow = caster.domainFrames > 0;
+
+  const cx = -110 + slide * 132;
+  const cy = (ARENA_MIN_Y + ARENA_MAX_Y) * 0.5 - 24 + Math.sin(frame * 0.16) * 6;
+  const jawOpen = 0.72 + Math.sin(frame * 0.45) * 0.22;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.globalAlpha = Math.min(1, slide * 1.15);
+
+  const aura = ctx.createRadialGradient(34, 0, 24, 34, 0, 210);
+  aura.addColorStop(0, rainbow ? 'rgba(244, 114, 182, 0.45)' : 'rgba(250, 204, 21, 0.48)');
+  aura.addColorStop(0.55, rainbow ? 'rgba(56, 189, 248, 0.22)' : 'rgba(254, 240, 138, 0.2)');
+  aura.addColorStop(1, 'rgba(250, 204, 21, 0)');
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(34, 0, 210, 0, Math.PI * 2);
+  ctx.fill();
+
+  const outline = rainbow ? '#F472B6' : '#92400E';
+  const furMain = '#F6C85F';
+  const furShade = '#E2A43B';
+  const earInner = '#FDE6C4';
+
+  const earTwitch = Math.sin(frame * 0.35) * 5;
+  ctx.fillStyle = furMain;
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 4.5;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-26, -110);
+  ctx.lineTo(-42 + earTwitch * 0.4, -208);
+  ctx.lineTo(36, -142);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = earInner;
+  ctx.beginPath();
+  ctx.moveTo(-18, -118);
+  ctx.lineTo(-30 + earTwitch * 0.3, -182);
+  ctx.lineTo(22, -138);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = furMain;
+  ctx.beginPath();
+  ctx.moveTo(22, -124);
+  ctx.lineTo(54 + earTwitch, -214);
+  ctx.lineTo(94, -122);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = earInner;
+  ctx.beginPath();
+  ctx.moveTo(32, -126);
+  ctx.lineTo(54 + earTwitch * 0.8, -188);
+  ctx.lineTo(80, -126);
+  ctx.closePath();
+  ctx.fill();
+
+  const headGrad = ctx.createRadialGradient(26, -34, 20, 12, 0, 152);
+  headGrad.addColorStop(0, '#FCE08B');
+  headGrad.addColorStop(0.68, furMain);
+  headGrad.addColorStop(1, furShade);
+  ctx.fillStyle = headGrad;
+  ctx.beginPath();
+  ctx.ellipse(10, 0, 126, 134, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#D97706';
+  for (const [tx, ty, tw, th] of [
+    [22, -116, 18, 36],
+    [48, -112, 16, 32],
+    [-4, -112, 16, 30],
+  ]) {
+    ctx.beginPath();
+    ctx.ellipse(tx, ty, tw * 0.45, th * 0.5, 0.18, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.ellipse(68, -42, 24, 26, -0.08, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#38BDF8';
+  ctx.beginPath();
+  ctx.ellipse(73, -41, 15, 19, -0.05, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#1D4ED8';
+  ctx.beginPath();
+  ctx.ellipse(75, -42, 8, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(67, -49, 6, 0, Math.PI * 2);
+  ctx.arc(80, -34, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(251, 113, 133, 0.42)';
+  ctx.beginPath();
+  ctx.ellipse(38, -8, 22, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#92400E';
+  ctx.lineWidth = 2.8;
+  ctx.lineCap = 'round';
+  for (const wy of [-16, -2, 12]) {
+    ctx.beginPath();
+    ctx.moveTo(14, wy);
+    ctx.lineTo(-28, wy + wy * 0.25);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#FB7185';
+  ctx.beginPath();
+  ctx.moveTo(110, -14);
+  ctx.lineTo(122, -6);
+  ctx.lineTo(110, 2);
+  ctx.closePath();
+  ctx.fill();
+
+  const mouthRx = 44 + jawOpen * 16;
+  const mouthRy = 42 + jawOpen * 22;
+  ctx.fillStyle = '#7F1D1D';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.ellipse(94, 42, mouthRx, mouthRy, 0.1, -Math.PI * 0.65, Math.PI * 0.65);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  const mGlow = ctx.createRadialGradient(112, 42, 6, 108, 42, 58);
+  mGlow.addColorStop(0, '#FFFFFF');
+  mGlow.addColorStop(0.45, rainbow ? '#F472B6' : '#FDE047');
+  mGlow.addColorStop(1, 'rgba(250, 204, 21, 0)');
+  ctx.fillStyle = mGlow;
+  ctx.beginPath();
+  ctx.arc(110, 42, 58, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.moveTo(94, 4);
+  ctx.lineTo(106, 22);
+  ctx.lineTo(112, 6);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = rainbow ? 'rgba(56, 189, 248, 0.78)' : 'rgba(254, 240, 138, 0.85)';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.ellipse(134, 42, 16 + Math.sin(frame * 0.5) * 6, 62 + Math.cos(frame * 0.4) * 8, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 function drawWarningZone(
   ctx: CanvasRenderingContext2D,
   wz: WarningZone,
@@ -1752,6 +2247,87 @@ function drawWarningZone(
   const pulse = 0.72 + Math.sin(frame * 0.4) * 0.16;
   ctx.save();
   ctx.translate(wz.x, wz.y);
+
+  if (
+    wz.kind === 'star_meteor' ||
+    wz.kind === 'nebula_giant_star' ||
+    wz.kind === 'star_orbit_seed'
+  ) {
+    const isNebula = wz.kind === 'nebula_giant_star';
+    const isOrbitSeed = wz.kind === 'star_orbit_seed';
+    const col = wz.color;
+
+    ctx.fillStyle = isNebula
+      ? `rgba(192, 132, 252, ${0.14 + progress * 0.22})`
+      : `rgba(250, 204, 21, ${0.14 + progress * 0.2})`;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, wz.radiusX, wz.radiusY, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isNebula
+      ? `rgba(244, 114, 182, ${0.22 + progress * 0.34})`
+      : `rgba(254, 240, 138, ${0.24 + progress * 0.36})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, wz.radiusX * progress, wz.radiusY * progress, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.scale(1, wz.radiusY / Math.max(1, wz.radiusX));
+    ctx.rotate(frame * 0.08);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.globalAlpha = 0.72 * pulse;
+    ctx.lineWidth = 2.4;
+    drawStar5Path(ctx, wz.radiusX * 0.78, 0.42);
+    ctx.stroke();
+    ctx.restore();
+
+    const fallFrac = Math.pow(progress, 1.55);
+    const startOffX = isNebula ? 95 : isOrbitSeed ? ((wz.orbitSeedIndex ?? 0) - 1) * 55 : -130;
+    const startOffY = isNebula ? -420 : isOrbitSeed ? -310 : -380;
+    const mx = startOffX * (1 - fallFrac);
+    const my = startOffY * (1 - fallFrac) - 18;
+    const tailX = mx + (startOffX > 0 ? 48 : startOffX < 0 ? -64 : 0);
+    const tailY = my - (isOrbitSeed ? 86 : 110);
+
+    const tailGrad = ctx.createLinearGradient(mx, my, tailX, tailY);
+    tailGrad.addColorStop(0, '#FFFFFF');
+    tailGrad.addColorStop(0.35, col);
+    tailGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    ctx.strokeStyle = tailGrad;
+    ctx.lineWidth = isNebula ? 26 : 20;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(mx, my);
+    ctx.lineTo(tailX, tailY);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.rotate(frame * 0.25);
+    const starR = isNebula ? 32 : 25;
+    ctx.globalAlpha = 0.4;
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(0, 0, starR * 1.45, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = col;
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2.6;
+    drawStar5Path(ctx, starR, 0.44);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    drawStar5Path(ctx, starR * 0.46, 0.44);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+    return;
+  }
 
   if (wz.kind === 'cat_claw') {
     // 领域·猫野大行军：超大范围猫爪预警路线 + 高空下压爪影
@@ -2121,6 +2697,76 @@ function drawProjectile(
     return;
   }
 
+  if (owner.config.visualStyle === 'maomao' || p.visual?.startsWith('star_')) {
+    // 朝凪猫猫高性能二次元五角星弹幕（零 shadowBlur，轻量双层叠光稳 60FPS）
+    const isLarge = p.visual === 'star_large';
+    const isOrbit = p.visual === 'star_orbit';
+    const isPentagram = p.visual === 'star_pentagram';
+    const isRain = p.visual === 'star_rain';
+    const isSpiral = p.visual === 'star_spiral';
+    // 从嘴部吐出的主星前 4 帧弹性弹出放大，强化“从嘴里吐出来”的位置衔接感
+    const age = p.maxLife - p.life;
+    const spitPop =
+      (p.visual === 'star_small' || isLarge || isSpiral) && age < 4
+        ? 0.42 + (age / 4) * 0.58
+        : 1;
+    const r =
+      (isLarge ? 25 : isPentagram ? 14 : isRain ? 13 : isSpiral ? 11.5 : isOrbit ? 10.5 : 13) *
+      spitPop;
+
+    const spdSq = p.vx * p.vx + (p.vy ?? 0) * (p.vy ?? 0);
+    if (spdSq > 2) {
+      const tailScale = isLarge ? 3.2 : isRain ? 2.6 : 1.9;
+      ctx.strokeStyle = p.color;
+      ctx.globalAlpha = isLarge ? 0.55 : 0.42;
+      ctx.lineWidth = isLarge ? 12 : 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-p.vx * tailScale, -(p.vy ?? 0) * tailScale);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.globalAlpha = isLarge ? 0.36 : 0.28;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.48, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    if (isLarge) {
+      ctx.save();
+      ctx.rotate(-frame * 0.18 * p.facing);
+      ctx.strokeStyle = p.coreColor;
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([10, 8]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.32, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    const spinSpeed = isLarge ? 0.16 : isOrbit ? 0.24 : 0.2;
+    ctx.rotate(frame * spinSpeed * (p.id % 2 === 0 ? 1 : -1) + p.id);
+    ctx.fillStyle = p.color;
+    ctx.strokeStyle = p.isRainbow ? '#FFFFFF' : '#92400E';
+    ctx.lineWidth = isLarge ? 3 : 1.8;
+    ctx.lineJoin = 'round';
+    drawStar5Path(ctx, r, 0.44);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = p.coreColor;
+    drawStar5Path(ctx, r * 0.48, 0.44);
+    ctx.fill();
+
+    ctx.restore();
+    return;
+  }
+
   // 其他角色能量飞行道具
   const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, p.width * 0.58);
   grad.addColorStop(0, p.coreColor);
@@ -2331,6 +2977,60 @@ function drawForegroundEffect(
     ctx.lineWidth = 3 * ratio;
     ctx.beginPath();
     ctx.arc(0, 0, 18 + prog * 42, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (e.kind === 'starShatter') {
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const prog = 1 - ratio;
+    ctx.strokeStyle = e.color;
+    ctx.lineWidth = 3.2 * ratio + 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, 12 + prog * 36, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.rotate(prog * 1.4);
+    drawStar5Path(ctx, 14 * ratio + 4, 0.42);
+    ctx.fill();
+  } else if (e.kind === 'starMeteorImpact') {
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const spread = 1 - ratio;
+    const glow = ctx.createRadialGradient(0, 18, 10, 0, 18, 115 + spread * 55);
+    glow.addColorStop(0, `rgba(255, 255, 255, ${0.72 * ratio})`);
+    glow.addColorStop(0.45, e.color);
+    glow.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.ellipse(0, 18, 115 + spread * 55, 44 + spread * 24, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = e.color;
+    ctx.lineWidth = 5 * ratio + 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 18, 76 + spread * 82, 32 + spread * 30, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2.6 * ratio + 1;
+    ctx.beginPath();
+    ctx.ellipse(0, 18, 48 + spread * 48, 20 + spread * 18, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (e.kind === 'nebulaBurst') {
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const p = 1 - ratio;
+    const pillarW = (1 - p * 0.35) * 160;
+    const pillarGrad = ctx.createLinearGradient(0, 30, 0, -360);
+    pillarGrad.addColorStop(0, `rgba(253, 224, 71, ${0.75 * ratio})`);
+    pillarGrad.addColorStop(0.5, `rgba(244, 114, 182, ${0.48 * ratio})`);
+    pillarGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = pillarGrad;
+    ctx.fillRect(-pillarW / 2, -360, pillarW, 390);
+
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 4 * ratio + 1;
+    ctx.rotate(p * 0.6);
+    drawStar5Path(ctx, 44 + p * 180, 0.44);
     ctx.stroke();
   } else if (e.kind === 'catClawStrike') {
     // 泷泽 辰：巨型猫爪落击 + 双层地面冲击波 + 四道高对比度裂爪痕

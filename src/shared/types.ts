@@ -251,6 +251,49 @@ export interface SkillMove {
   usableInStates?: FighterStateName[];
   shake?: number;
   projectile?: ProjectileSpec;
+  // 朝凪猫猫专属声明式弹幕/蓄力/流星/星幕/巨猫雨扩展
+  selfEnergyOnCast?: number;
+  starBurstSpec?: {
+    frames: number[];
+    damage: number;
+    flatEnergyGain?: number;
+    speedX: number;
+  };
+  spiralStarSpec?: {
+    spawnFrame: number;
+    smallDamage: number;
+    speedX: number;
+    ampZ: number;
+  };
+  starSplitSpec?: {
+    count: number;
+    damage: number;
+    speedMin: number;
+    speedMax: number;
+    lifeFrames: number;
+  };
+  starMeteorSpec?: {
+    spawnFrames: number[];
+    damage: number;
+    radiusX: number;
+    radiusY: number;
+    warningLeadFrames: number;
+    maxRangeX: number;
+  };
+  starOrbitSpec?: {
+    spawnFrame: number;
+    count: number;
+    damage: number;
+    orbitFrames: number;
+    launchSpeed: number;
+  };
+  catHeadRainSpec?: {
+    triggerFrame: number;
+    durationFrames: number;
+    fireIntervalFrames: number;
+    bulletDamage: number;
+    bulletSpeedX: number;
+  };
 }
 
 export interface DualGuardSpec {
@@ -263,15 +306,18 @@ export interface DualGuardSpec {
 
 export interface DomainSpec {
   name: string;
+  kind?: 'cat_claw' | 'star_nebula';
   energyCost: number;
   durationFrames: number;
   weakenedDurationFrames: number;
+  cooldownFrames?: number;
   tickIntervalFrames: number;
   warningLeadFrames: number;
   clawDamage: number;
   clawRadiusX: number;
   clawRadiusY: number;
   maxBasicComboWhenWeakened: number;
+  pentagramStarDamage?: number;
 }
 
 export interface CharacterConfig {
@@ -312,7 +358,7 @@ export interface CharacterConfig {
   // 独立领域技配置（如泷泽辰「领域·猫野大行军」）
   domainSkill?: DomainSpec;
   // 视觉主题标识（用于渲染角色专属外观与技能特效）
-  visualStyle?: 'default' | 'beisheng' | 'tianxi' | 'chen' | 'miya';
+  visualStyle?: 'default' | 'beisheng' | 'tianxi' | 'chen' | 'miya' | 'maomao';
   skillNames: {
     skill1: string;
     skill2: string;
@@ -340,7 +386,18 @@ export interface SummonEntity {
 export type MatchRule = 'pve' | 'pvp';
 export type DifficultyTier = 'beginner' | 'insider' | 'reverser';
 
-export type ProjectileVisual = 'default' | 'orb' | 'ring_note' | 'aim_shard' | 'm45a1_bullet';
+export type ProjectileVisual =
+  | 'default'
+  | 'orb'
+  | 'ring_note'
+  | 'aim_shard'
+  | 'm45a1_bullet'
+  | 'star_small'
+  | 'star_large'
+  | 'star_spiral'
+  | 'star_orbit'
+  | 'star_rain'
+  | 'star_pentagram';
 
 export interface Projectile {
   id: number;
@@ -352,6 +409,8 @@ export interface Projectile {
   vx: number;
   /** 2.5D 深度方向速度（支持多方向弹幕扩散） */
   vy?: number;
+  /** 高度方向速度（支持空中斜射或立体弹幕） */
+  vz?: number;
   facing: Facing;
   width: number;
   height: number;
@@ -363,11 +422,39 @@ export interface Projectile {
   coreColor: string;
   /** PVE 弹幕标记：无僵直、支持玩家瞬步擦弹回能与完挡清弹 */
   isDanmaku?: boolean;
+  /** 纯无硬直轻弹幕（如猫猫海量星弹，触发短时多段命中保护防瞬秒） */
+  noStun?: boolean;
+  /** 领域展开彩色星标记 */
+  isRainbow?: boolean;
   grazed?: boolean;
   visual?: ProjectileVisual;
   damageOverride?: number;
   /** 独立招式数据快照（如未夜最后一发 M45A1 子弹飞行期间不因弹匣归零而读错招式） */
   moveOverride?: SkillMove;
+  /** 3A 螺旋星参数 */
+  spiralAmp?: number;
+  spiralFreq?: number;
+  spiralPhase?: number;
+  baseZ?: number;
+  age?: number;
+  /** 2 技环绕星幕参数：先爆散被吸引过来，再绕身旋转，最后放射飞出 */
+  orbitScatterFrames?: number;
+  orbitScatterMaxFrames?: number;
+  orbitFrames?: number;
+  orbitAngle?: number;
+  orbitRadius?: number;
+  orbitSpeed?: number;
+  orbitLaunchSpeed?: number;
+  orbitZOffset?: number;
+  orbitYScale?: number;
+  /** 5A 爆裂大星分裂配置 */
+  splitOnEnd?: {
+    count: number;
+    damage: number;
+    speedMin: number;
+    speedMax: number;
+    lifeFrames: number;
+  };
 }
 
 export interface WarningZone {
@@ -381,8 +468,15 @@ export interface WarningZone {
   maxTimer: number;
   damage: number;
   color: string;
-  kind?: 'boss_bomb' | 'cat_claw';
+  kind?: 'boss_bomb' | 'cat_claw' | 'star_meteor' | 'nebula_giant_star' | 'star_orbit_seed';
   noStun?: boolean;
+  isRainbow?: boolean;
+  pentagramStarDamage?: number;
+  orbitSeedIndex?: number;
+  orbitSeedCount?: number;
+  orbitStarDamage?: number;
+  orbitDurationFrames?: number;
+  orbitLaunchSpeed?: number;
 }
 
 export type EffectKind =
@@ -403,6 +497,9 @@ export type EffectKind =
   | 'muzzleFlash'
   | 'bladeSlash'
   | 'substitutionPoof'
+  | 'starShatter'
+  | 'starMeteorImpact'
+  | 'nebulaBurst'
   | 'floatingText';
 
 export interface EffectEvent {
@@ -463,12 +560,19 @@ export interface Fighter {
   formFrames: number;
   maxFormFrames: number;
 
-  // 独立领域技与失爪虚弱期状态（如泷泽辰「领域·猫野大行军」）
+  // 独立领域技与失爪虚弱期状态（如泷泽辰「领域·猫野大行军」/ 朝凪猫猫「领域展开·星云迸发」）
   domainFrames: number;
   maxDomainFrames: number;
   domainTickTimer: number;
+  domainCooldownFrames: number;
   weakenedFrames: number;
   maxWeakenedFrames: number;
+
+  // 海量轻弹幕短时命中保护 & 朝凪猫猫 3 技巨猫吐星雨状态
+  danmakuHitCooldown: number;
+  catHeadRainFrames: number;
+  catHeadRainMaxFrames: number;
+  catHeadRainTick: number;
 
   // 招式辅助状态（二段命中、抓投目标、普攻段间冷却与双格挡反馈）
   secondHitDone: boolean;

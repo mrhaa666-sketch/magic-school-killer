@@ -326,9 +326,20 @@ function drawTopBars(
   if (f.formFrames > 0) {
     pills.push({ text: `音剑 ${(f.formFrames / FPS).toFixed(1)}s`, color: '#c4b5fd', width: 106 });
   } else if (f.domainFrames > 0 && f.config.domainSkill) {
-    pills.push({ text: `猫野领域 ${(f.domainFrames / FPS).toFixed(1)}s`, color: '#f4b6c2', width: 118 });
+    const isNebula = f.config.domainSkill.kind === 'star_nebula';
+    pills.push({
+      text: `${isNebula ? '星云领域' : '猫野领域'} ${(f.domainFrames / FPS).toFixed(1)}s`,
+      color: isNebula ? '#F472B6' : '#f4b6c2',
+      width: 118,
+    });
   } else if (f.weakenedFrames > 0) {
     pills.push({ text: `失爪虚弱 ${(f.weakenedFrames / FPS).toFixed(1)}s`, color: '#fb7185', width: 118 });
+  } else if (f.domainCooldownFrames > 0 && f.config.domainSkill) {
+    pills.push({
+      text: `领域CD ${(f.domainCooldownFrames / FPS).toFixed(1)}s`,
+      color: '#94a3b8',
+      width: 106,
+    });
   }
 
   if (f.config.stanceMoves) {

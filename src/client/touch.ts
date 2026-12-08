@@ -247,13 +247,18 @@ export class TouchInputManager {
       domainBtn.classList.toggle('hidden', !spec);
       if (spec) {
         const ready =
-          f.domainFrames === 0 && f.weakenedFrames === 0 && f.energy >= spec.energyCost;
+          f.domainFrames === 0 &&
+          f.weakenedFrames === 0 &&
+          f.domainCooldownFrames === 0 &&
+          f.energy >= spec.energyCost;
         const subText =
           f.domainFrames > 0
             ? `${(f.domainFrames / FPS).toFixed(0)}s`
             : f.weakenedFrames > 0
               ? `虚弱${(f.weakenedFrames / FPS).toFixed(0)}s`
-              : `${spec.energyCost}能`;
+              : f.domainCooldownFrames > 0
+                ? `${(f.domainCooldownFrames / FPS).toFixed(1)}s`
+                : `${spec.energyCost}能`;
         updateBtn('domain', ready, subText, f.domainFrames > 0, Boolean(kbInput?.domain));
       }
     }
