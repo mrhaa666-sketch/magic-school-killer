@@ -279,7 +279,7 @@ const HUIHUIKU_MOVES: Partial<Record<SkillId, SkillMove>> = {
     },
   },
 
-  // 技能 3：万叶古树（10 能 · CD 10s · 场地中央破土升起古树持续 6s，全图高频随机发射飞叶，期间本体自由行动）
+  // 技能 3：万叶古树（8 能 · CD 10s · 场地中央破土升起古树持续 6s，全图高频随机发射飞叶，期间本体自由行动）
   skill3: {
     id: 'skill3',
     name: '三技能·万叶古树',
@@ -301,7 +301,7 @@ const HUIHUIKU_MOVES: Partial<Record<SkillId, SkillMove>> = {
     protectionGain: 0,
     energyGainMultiplier: 0,
     flatEnergyGain: 0,
-    energyCost: 10,
+    energyCost: 8,
     cooldownFrames: 10 * FPS,
     canHitGround: true,
     superArmor: true,
