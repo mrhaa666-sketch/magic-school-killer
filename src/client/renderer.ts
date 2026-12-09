@@ -36,6 +36,17 @@ import {
   emitChenSwordPrep,
   emitChenSwordSlash,
   emitChenWeakenedWisp,
+  emitHuihuikuAncientTreeAmbient,
+  emitHuihuikuGuardLeaves,
+  emitHuihuikuHealPulse,
+  emitHuihuikuLeafBurst,
+  emitHuihuikuLeafFan,
+  emitHuihuikuLeafOrbTrail,
+  emitHuihuikuRootSpike,
+  emitHuihuikuSwordSlash,
+  emitHuihuikuThrust,
+  emitHuihuikuVineArmorBreak,
+  emitHuihuikuWhip,
   emitMaomaoBreath,
   emitMaomaoCharge,
   emitMaomaoDomainAmbient,
@@ -278,6 +289,88 @@ function stepMaomaoParticles(state: GameState): void {
     }
   }
   if (seenMaomaoEffectIds.size > 600) seenMaomaoEffectIds.clear();
+}
+
+// ───────────── 绘绘骷森系活木、飞叶与万叶古树粒子驱动（对标北笙水准，独立隔离）─────────────
+let lastHuihuikuParticleFrame = -1;
+const seenHuihuikuEffectIds = new Set<number>();
+
+function stepHuihuikuParticles(state: GameState): void {
+  if (state.frame === lastHuihuikuParticleFrame) return;
+  if (state.frame < lastHuihuikuParticleFrame) {
+    seenHuihuikuEffectIds.clear();
+  }
+  lastHuihuikuParticleFrame = state.frame;
+
+  const huiIds = new Set<Fighter['id']>();
+  for (const f of state.fighters) {
+    if (f.config.visualStyle !== 'huihuiku') continue;
+    huiIds.add(f.id);
+    const baseY = f.y - f.z;
+    const dir = f.facing;
+
+    if (f.state === 'guard' && state.frame % 9 === 0) {
+      emitHuihuikuGuardLeaves(f.x, baseY - 58, dir);
+    }
+
+    if (f.state === 'attack' && f.currentSkill) {
+      const sf = f.stateFrame;
+      if (f.currentSkill === 'atk1' && sf === 5) {
+        emitHuihuikuThrust(f.x + dir * 32, baseY - 62, dir);
+      } else if (f.currentSkill === 'atk2' && (sf === 5 || sf === 8)) {
+        emitHuihuikuWhip(f.x + dir * 24, baseY - 60, dir);
+      } else if ((f.currentSkill === 'atk3' || f.currentSkill === 'airAtk') && sf === 6) {
+        emitHuihuikuSwordSlash(f.x + dir * 26, baseY - 64, dir);
+      } else if (f.currentSkill === 'atk4' && (sf === 6 || sf === 10 || sf === 14)) {
+        emitHuihuikuLeafFan(f.x + dir * 40, baseY - 60, dir);
+      } else if (f.currentSkill === 'atk5' && sf === 9) {
+        emitHuihuikuLeafFan(f.x + dir * 42, baseY - 62, dir);
+      } else if (f.currentSkill === 'skill1' && sf === 7) {
+        emitHuihuikuRootSpike(f.x + dir * 26, f.y);
+      } else if (f.currentSkill === 'skill2' && sf >= 6 && sf % 7 === 0) {
+        emitHuihuikuHealPulse(f.x, f.y, sf % 14 === 0);
+      } else if (f.currentSkill === 'skill3' && sf === 10) {
+        emitHuihuikuRootSpike(f.x + dir * 22, f.y);
+      }
+    }
+  }
+
+  // 万叶古树树冠持续飘落鎏金光屑与翠绿嫩叶
+  for (const s of state.summons) {
+    if (s.kind === 'ancient_tree' && state.frame % 3 === 0) {
+      emitHuihuikuAncientTreeAmbient(s.x, s.y);
+    }
+  }
+
+  // 5A 落叶弹尾迹（飞叶弹幕数量多，仅 5A 落叶弹和 4A 扇叶发粒子尾迹，保 60FPS）
+  for (const p of state.projectiles) {
+    if (!huiIds.has(p.owner)) continue;
+    const py = p.y - p.z;
+    if (p.visual === 'leaf_orb') {
+      emitHuihuikuLeafOrbTrail(p.x, py, p.facing);
+    } else if (p.visual === 'leaf_fan' && (p.id + state.frame) % 2 === 0) {
+      emitHuihuikuLeafOrbTrail(p.x, py, p.facing);
+    }
+  }
+
+  // 响应绘绘骷专属事件
+  for (const e of state.effects) {
+    if (seenHuihuikuEffectIds.has(e.id)) continue;
+    seenHuihuikuEffectIds.add(e.id);
+    if (e.kind === 'rootSpikeBurst') {
+      emitHuihuikuRootSpike(e.x, e.y);
+    } else if (e.kind === 'leafBurst') {
+      emitHuihuikuLeafBurst(e.x, e.y - e.z, e.maxLife >= 20);
+    } else if (e.kind === 'vineArmorBreak') {
+      emitHuihuikuVineArmorBreak(e.x, e.y - e.z);
+    } else if (e.kind === 'healPulse') {
+      emitHuihuikuHealPulse(e.x, e.y, e.color === '#E5C158');
+    } else if (e.kind === 'ancientTreeRise') {
+      emitHuihuikuRootSpike(e.x, e.y);
+      emitHuihuikuLeafBurst(e.x, e.y - 120, true);
+    }
+  }
+  if (seenHuihuikuEffectIds.size > 600) seenHuihuikuEffectIds.clear();
 }
 
 // ───────────── 月城 恬溪粒子、穿身残影与轻闪驱动（独立隔离，不影响北笙等角色）─────────────
@@ -1271,9 +1364,10 @@ export function renderGame(
     drawShadow(ctx, f.x, f.y, f.z, 36);
   }
   for (const s of state.summons) {
-    drawShadow(ctx, s.x, s.y, s.z, 18);
+    drawShadow(ctx, s.x, s.y, s.z, s.kind === 'ancient_tree' ? 84 : 18);
   }
   for (const p of state.projectiles) {
+    if (p.visual === 'tree_leaf') continue;
     drawShadow(ctx, p.x, p.y, p.z, 22);
   }
 
@@ -1314,7 +1408,11 @@ export function renderGame(
     if (item.kind === 'fighter') {
       drawProceduralFighter(ctx, item.data, state);
     } else if (item.kind === 'summon') {
-      drawMiniTianxiSummon(ctx, item.data, state.frame);
+      if (item.data.kind === 'ancient_tree') {
+        drawAncientWorldTree(ctx, item.data, state.frame);
+      } else {
+        drawMiniTianxiSummon(ctx, item.data, state.frame);
+      }
     } else {
       drawProjectile(ctx, item.data, state, state.frame);
     }
@@ -1334,12 +1432,13 @@ export function renderGame(
     }
   }
 
-  // 北笙、恬溪、辰、未夜与猫猫动态粒子（画在特效之上、HUD 之下）
+  // 北笙、恬溪、辰、未夜、猫猫与绘绘骷动态粒子（画在特效之上、HUD 之下）
   stepBeishengParticles(state);
   stepTianxiParticles(state);
   stepChenParticles(state);
   stepMiyaParticles(state);
   stepMaomaoParticles(state);
+  stepHuihuikuParticles(state);
   drawParticles(ctx);
   drawTianxiScreenFlash(ctx);
   drawChenScreenFlash(ctx);
@@ -1593,6 +1692,141 @@ function drawDashAfterimage(ctx: CanvasRenderingContext2D, e: EffectEvent): void
   ctx.beginPath();
   ctx.arc(0, -122, 15, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
+}
+
+/** 绘绘骷 3 技能：场地中央「万叶古树」宏伟世界树本体（破土升起 + 金脉树干 + 摇曳翠绿树冠 + 剩余时长光环，零 shadowBlur 稳 60FPS） */
+function drawAncientWorldTree(
+  ctx: CanvasRenderingContext2D,
+  s: GameState['summons'][number],
+  frame: number,
+): void {
+  const age = s.maxLife - s.life;
+  const growT = Math.min(1, age / 18);
+  const growEase = 1 - Math.pow(1 - growT, 3);
+  const fadeOut = s.life < 22 ? s.life / 22 : 1;
+  const sway = Math.sin(frame * 0.08 + s.id) * 5.5;
+  const pulse = 0.78 + Math.sin(frame * 0.14) * 0.22;
+
+  ctx.save();
+  ctx.translate(s.x, s.y);
+  ctx.globalAlpha = fadeOut;
+
+  // 1. 地面鎏金世界树法阵与破土隆起根脉
+  const lifeRatio = Math.max(0, s.life / Math.max(1, s.maxLife));
+  ctx.save();
+  ctx.fillStyle = `rgba(62, 92, 67, ${0.22 * growEase})`;
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 108 * growEase, 36 * growEase, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = `rgba(229, 193, 88, ${0.72 * pulse})`;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 102 * growEase, 34 * growEase, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * lifeRatio);
+  ctx.stroke();
+
+  ctx.strokeStyle = `rgba(163, 217, 119, ${0.55 * pulse})`;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 74 * growEase, 24 * growEase, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // 按生长进度缩放古树高度
+  ctx.scale(0.86 + 0.14 * growEase, growEase);
+
+  // 2. 粗壮盘根与暖棕主干
+  ctx.fillStyle = '#523927';
+  ctx.strokeStyle = '#2B1D13';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(-58, 8);
+  ctx.quadraticCurveTo(-30, -8, -22, -46);
+  ctx.quadraticCurveTo(-24, -104, -16 + sway * 0.25, -148);
+  ctx.lineTo(18 + sway * 0.25, -148);
+  ctx.quadraticCurveTo(24, -102, 22, -46);
+  ctx.quadraticCurveTo(32, -8, 60, 8);
+  ctx.quadraticCurveTo(24, 4, 14, -10);
+  ctx.quadraticCurveTo(0, 12, -16, -8);
+  ctx.quadraticCurveTo(-28, 4, -58, 8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // 主干向两侧伸展的粗枝
+  ctx.strokeStyle = '#5E412D';
+  ctx.lineWidth = 11;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-8 + sway * 0.2, -118);
+  ctx.quadraticCurveTo(-48 + sway * 0.5, -142, -74 + sway * 0.8, -172);
+  ctx.moveTo(10 + sway * 0.2, -122);
+  ctx.quadraticCurveTo(50 + sway * 0.5, -148, 76 + sway * 0.8, -176);
+  ctx.moveTo(0 + sway * 0.2, -132);
+  ctx.quadraticCurveTo(4 + sway * 0.5, -170, sway, -206);
+  ctx.stroke();
+
+  // 3. 树干发光世界树鎏金光脉
+  ctx.strokeStyle = `rgba(229, 193, 88, ${0.85 * pulse})`;
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.moveTo(-26, 2);
+  ctx.quadraticCurveTo(-6, -42, -4 + sway * 0.2, -116);
+  ctx.quadraticCurveTo(-26 + sway * 0.5, -142, -52 + sway * 0.7, -162);
+  ctx.moveTo(28, 2);
+  ctx.quadraticCurveTo(8, -44, 6 + sway * 0.2, -120);
+  ctx.quadraticCurveTo(28 + sway * 0.5, -146, 56 + sway * 0.7, -166);
+  ctx.moveTo(0, -18);
+  ctx.quadraticCurveTo(2 + sway * 0.2, -86, sway * 0.5, -174);
+  ctx.stroke();
+
+  // 4. 分层森系墨绿 + 翠绿 + 鎏金高光宏伟树冠（轻量椭圆叠层）
+  const crownClusters: Array<[number, number, number, number, string]> = [
+    [-76, -168, 56, 40, '#2F4A36'],
+    [76, -170, 58, 42, '#2F4A36'],
+    [0, -208, 78, 52, '#35543C'],
+    [-52, -196, 54, 38, '#3E5C43'],
+    [54, -196, 54, 38, '#3E5C43'],
+    [0, -180, 68, 44, '#4C734D'],
+    [-36, -214, 42, 30, '#6B9B59'],
+    [38, -212, 42, 30, '#6B9B59'],
+    [0, -228, 48, 30, '#A3D977'],
+  ];
+  for (let i = 0; i < crownClusters.length; i++) {
+    const [cx, cy, rx, ry, col] = crownClusters[i];
+    const localSway = sway * (0.75 + (i % 3) * 0.14);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.ellipse(cx + localSway, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 树冠外轮廓与世界树圣光高光点
+  ctx.fillStyle = `rgba(254, 249, 195, ${0.42 * pulse})`;
+  ctx.beginPath();
+  ctx.ellipse(sway * 0.9, -224, 38, 16, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const goldDots: Array<[number, number, number]> = [
+    [-68, -172, 4.2],
+    [66, -176, 4.4],
+    [-28, -208, 4.8],
+    [32, -210, 4.5],
+    [0, -234, 5.2],
+    [-86, -158, 3.6],
+    [84, -162, 3.8],
+  ];
+  ctx.fillStyle = '#E5C158';
+  for (let i = 0; i < goldDots.length; i++) {
+    const [gx, gy, gr] = goldDots[i];
+    const tw = 0.65 + 0.35 * Math.sin(frame * 0.22 + i * 1.4);
+    ctx.globalAlpha = fadeOut * tw;
+    ctx.beginPath();
+    ctx.arc(gx + sway * 0.85, gy, gr * tw, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   ctx.restore();
 }
 
@@ -2248,6 +2482,68 @@ function drawWarningZone(
   ctx.save();
   ctx.translate(wz.x, wz.y);
 
+  if (wz.kind === 'root_spike') {
+    // 绘绘骷 1 技能：0.35s 地脉土裂 + 金绿根须预警圈（清晰提示可跳/瞬步躲）
+    ctx.fillStyle = `rgba(62, 92, 67, ${0.18 + progress * 0.28})`;
+    ctx.strokeStyle = '#A3D977';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, wz.radiusX, wz.radiusY, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 内扩蓄力金绿圆
+    ctx.fillStyle = `rgba(229, 193, 88, ${0.18 + progress * 0.38})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, wz.radiusX * progress, wz.radiusY * progress, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 土裂放射纹 + 扭动金绿根须
+    ctx.strokeStyle = '#3B281B';
+    ctx.lineWidth = 2.6;
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + 0.3;
+      const r = (0.35 + progress * 0.62);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * wz.radiusX * r, Math.sin(a) * wz.radiusY * r);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = `rgba(229, 193, 88, ${0.75 * pulse})`;
+    ctx.lineWidth = 2.0;
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * Math.PI * 2 + frame * 0.11;
+      const r = 0.25 + progress * 0.65;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(
+        Math.cos(a + 0.4) * wz.radiusX * r * 0.6,
+        Math.sin(a + 0.4) * wz.radiusY * r * 0.6,
+        Math.cos(a) * wz.radiusX * r,
+        Math.sin(a) * wz.radiusY * r,
+      );
+      ctx.stroke();
+    }
+
+    // 即将破土的微露木刺尖端（后 35% 帧）
+    if (progress > 0.62) {
+      const tipH = ((progress - 0.62) / 0.38) * 26;
+      ctx.fillStyle = '#6B4C35';
+      ctx.strokeStyle = '#E5C158';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-12, 0);
+      ctx.lineTo(0, -tipH);
+      ctx.lineTo(12, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+    return;
+  }
+
   if (
     wz.kind === 'star_meteor' ||
     wz.kind === 'nebula_giant_star' ||
@@ -2697,6 +2993,119 @@ function drawProjectile(
     return;
   }
 
+  if (p.visual === 'tree_leaf' || p.visual === 'leaf_fan' || p.visual === 'leaf_orb') {
+    // 绘绘骷森系落叶弹幕（轻量零 shadowBlur，稳守 60FPS）
+    if (p.visual === 'leaf_orb') {
+      // 5A 旋涡状大型落叶弹
+      const rot = frame * 0.26 * p.facing;
+      ctx.globalAlpha = 0.32;
+      ctx.fillStyle = '#A3D977';
+      ctx.beginPath();
+      ctx.arc(0, 0, 32, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      ctx.save();
+      ctx.rotate(rot);
+      ctx.strokeStyle = '#E5C158';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 1.45);
+      ctx.stroke();
+      ctx.strokeStyle = '#A3D977';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, Math.PI * 0.4, Math.PI * 1.85);
+      ctx.stroke();
+
+      // 6 片旋涡环绕翠绿/鎏金落叶
+      for (let k = 0; k < 6; k++) {
+        ctx.save();
+        ctx.rotate((k / 6) * Math.PI * 2);
+        ctx.translate(18, 0);
+        ctx.rotate(0.55);
+        ctx.fillStyle = k % 2 === 0 ? '#A3D977' : '#E5C158';
+        ctx.beginPath();
+        ctx.moveTo(-10, 0);
+        ctx.quadraticCurveTo(-2, -5.5, 10, 0);
+        ctx.quadraticCurveTo(-2, 5.5, -10, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      ctx.fillStyle = '#FEF9C3';
+      ctx.beginPath();
+      ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    if (p.visual === 'leaf_fan') {
+      // 4A 扇形落叶齐射波（5 片叠层翠绿/鎏金刃叶）
+      const ang = Math.atan2(p.vy ?? 0, p.vx);
+      ctx.rotate(ang);
+      const fanOffsets: Array<[number, number, number, string]> = [
+        [8, 0, 0, '#A3D977'],
+        [0, -16, -0.26, '#86EFAC'],
+        [0, 16, 0.26, '#86EFAC'],
+        [-10, -26, -0.45, '#E5C158'],
+        [-10, 26, 0.45, '#E5C158'],
+      ];
+      for (const [lx, ly, lr, col] of fanOffsets) {
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate(lr);
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(-14, 0);
+        ctx.quadraticCurveTo(-2, -6.5, 15, 0);
+        ctx.quadraticCurveTo(-2, 6.5, -14, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#FEF9C3';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(-9, 0);
+        ctx.lineTo(10, 0);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+      return;
+    }
+
+    // 3 技万叶古树高速飞叶（极轻量双路径绘制，支持同屏 36+ 片零掉帧）
+    const ang = Math.atan2((p.vy ?? 0) - (p.vz ?? 0) * 0.5, p.vx);
+    ctx.rotate(ang);
+    ctx.strokeStyle = p.color;
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-26, 0);
+    ctx.lineTo(-4, 0);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.moveTo(-12, 0);
+    ctx.quadraticCurveTo(-2, -5.8, 13, 0);
+    ctx.quadraticCurveTo(-2, 5.8, -12, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = p.coreColor;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-8, 0);
+    ctx.lineTo(9, 0);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
   if (owner.config.visualStyle === 'maomao' || p.visual?.startsWith('star_')) {
     // 朝凪猫猫高性能二次元五角星弹幕（零 shadowBlur，轻量双层叠光稳 60FPS）
     const isLarge = p.visual === 'star_large';
@@ -2991,6 +3400,105 @@ function drawForegroundEffect(
     ctx.rotate(prog * 1.4);
     drawStar5Path(ctx, 14 * ratio + 4, 0.42);
     ctx.fill();
+  } else if (e.kind === 'rootSpikeBurst') {
+    // 绘绘骷 1 技：粗壮缠金巨木刺破土上穿 + 地面裂环
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = Math.min(1, ratio * 1.25);
+    const prog = 1 - ratio;
+    const thrust = prog < 0.25 ? prog / 0.25 : 1 - (prog - 0.25) * 0.35;
+    const h = 152 * Math.max(0.2, thrust);
+
+    // 地面冲击双环
+    ctx.strokeStyle = '#A3D977';
+    ctx.lineWidth = 4 * ratio + 1.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 52 + prog * 68, 20 + prog * 24, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 3 根交错破土尖木刺（主刺高耸 + 两侧副刺）
+    const spikes: Array<[number, number, number, number]> = [
+      [-26, -12, h * 0.62, 16],
+      [26, 10, h * 0.58, 15],
+      [0, 0, h, 24],
+    ];
+    for (const [sx, tilt, sh, bw] of spikes) {
+      ctx.fillStyle = '#5D402C';
+      ctx.strokeStyle = '#2B1D13';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(sx - bw, 6);
+      ctx.quadraticCurveTo(sx - bw * 0.45 + tilt * 0.4, -sh * 0.52, sx + tilt, -sh);
+      ctx.quadraticCurveTo(sx + bw * 0.45 + tilt * 0.4, -sh * 0.52, sx + bw, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // 鎏金木脉高光
+      ctx.strokeStyle = '#E5C158';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(sx, 2);
+      ctx.quadraticCurveTo(sx + tilt * 0.5, -sh * 0.5, sx + tilt * 0.92, -sh * 0.88);
+      ctx.stroke();
+    }
+  } else if (e.kind === 'leafBurst') {
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const p = 1 - ratio;
+    ctx.strokeStyle = e.color;
+    ctx.lineWidth = 3.5 * ratio + 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, 18 + p * 66, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#E5C158';
+    ctx.lineWidth = 2 * ratio + 0.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, 10 + p * 44, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (e.kind === 'vineArmorBreak') {
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const p = 1 - ratio;
+    ctx.strokeStyle = '#A3D977';
+    ctx.lineWidth = 5 * ratio + 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, 28 + p * 54, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#E5C158';
+    ctx.lineWidth = 2.5 * ratio + 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, 18 + p * 38, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (e.kind === 'healPulse') {
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio * 0.88;
+    const p = 1 - ratio;
+    const grad = ctx.createLinearGradient(0, 14, 0, -120);
+    grad.addColorStop(0, `rgba(134, 239, 172, ${0.55 * ratio})`);
+    grad.addColorStop(0.55, `rgba(229, 193, 88, ${0.32 * ratio})`);
+    grad.addColorStop(1, 'rgba(134, 239, 172, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(-36, -120, 72, 134);
+    ctx.strokeStyle = e.color;
+    ctx.lineWidth = 2.8 * ratio + 1;
+    ctx.beginPath();
+    ctx.ellipse(0, 10, 44 + p * 34, 16 + p * 12, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (e.kind === 'ancientTreeRise') {
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const p = 1 - ratio;
+    const beam = ctx.createLinearGradient(0, 20, 0, -340);
+    beam.addColorStop(0, `rgba(163, 217, 119, ${0.72 * ratio})`);
+    beam.addColorStop(0.5, `rgba(229, 193, 88, ${0.46 * ratio})`);
+    beam.addColorStop(1, 'rgba(229, 193, 88, 0)');
+    ctx.fillStyle = beam;
+    ctx.fillRect(-75 * (1 - p * 0.35), -340, 150 * (1 - p * 0.35), 360);
+    ctx.strokeStyle = '#E5C158';
+    ctx.lineWidth = 4.5 * ratio + 1;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 72 + p * 145, 24 + p * 48, 0, 0, Math.PI * 2);
+    ctx.stroke();
   } else if (e.kind === 'starMeteorImpact') {
     ctx.translate(e.x, e.y - e.z);
     ctx.globalAlpha = ratio;

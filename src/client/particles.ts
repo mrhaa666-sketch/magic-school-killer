@@ -3,7 +3,7 @@
  * 固定粒子池上限，超限时覆盖最旧粒子；每个游戏帧最多更新一次。
  */
 
-type ParticleShape = 'dot' | 'streak' | 'ring' | 'shard' | 'star' | 'star5' | 'note' | 'petal' | 'mist' | 'casing' | 'diamond';
+type ParticleShape = 'dot' | 'streak' | 'ring' | 'shard' | 'star' | 'star5' | 'note' | 'petal' | 'mist' | 'casing' | 'diamond' | 'leaf';
 
 interface Particle {
   shape: ParticleShape;
@@ -175,6 +175,27 @@ export function drawParticles(ctx: CanvasRenderingContext2D): void {
       ctx.moveTo(s * 0.12, s * 0.25);
       ctx.lineTo(s * 0.12, -s * 0.95);
       ctx.quadraticCurveTo(s * 0.72, -s * 0.68, s * 0.52, -s * 0.15);
+      ctx.stroke();
+      ctx.restore();
+    } else if (p.shape === 'leaf') {
+      // 森系翠绿/鎏金嫩叶（双弧叶身 + 中脉微光，轻量 60FPS）
+      const s = Math.max(2.0, size);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.moveTo(-s * 1.15, 0);
+      ctx.quadraticCurveTo(-s * 0.15, -s * 0.62, s * 1.15, 0);
+      ctx.quadraticCurveTo(-s * 0.15, s * 0.62, -s * 1.15, 0);
+      ctx.closePath();
+      ctx.fill();
+      // 细叶脉高光
+      ctx.strokeStyle = 'rgba(254, 249, 195, 0.72)';
+      ctx.lineWidth = Math.max(0.7, s * 0.12);
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.75, 0);
+      ctx.lineTo(s * 0.72, 0);
       ctx.stroke();
       ctx.restore();
     } else if (p.shape === 'petal') {
@@ -2354,4 +2375,332 @@ export function emitMaomaoDomainAmbient(x: number, y: number): void {
     rot: rand(0, Math.PI * 2),
     spin: rand(-0.14, 0.14),
   });
+}
+
+// ============================================================
+// 绘绘骷专属森系活木与世界树鎏金粒子（对标北笙丰富度与层次）
+// ============================================================
+const HUI_LEAF_BRIGHT = '#A3D977';
+const HUI_LEAF_DEEP = '#4D7C4E';
+const HUI_GOLD = '#E5C158';
+const HUI_GOLD_LIGHT = '#FEF9C3';
+const HUI_WOOD = '#6B4C35';
+const HUI_WOOD_LIGHT = '#9A6F4F';
+const HUI_PALETTE = [HUI_LEAF_BRIGHT, HUI_LEAF_BRIGHT, '#86EFAC', HUI_LEAF_DEEP, HUI_GOLD, HUI_GOLD_LIGHT];
+const pickHuiColor = (): string => HUI_PALETTE[(Math.random() * HUI_PALETTE.length) | 0];
+
+/** 1A 木臂突刺：木屑细线 + 翠绿嫩叶 + 浅金穿刺气浪。 */
+export function emitHuihuikuThrust(x: number, y: number, dir: number): void {
+  spawn({
+    shape: 'ring',
+    x: x + dir * 22,
+    y,
+    life: 11,
+    size0: 36,
+    size1: 8,
+    color: HUI_GOLD_LIGHT,
+    alpha: 0.72,
+    ringAspect: 0.65,
+  });
+  for (let i = 0; i < 12; i++) {
+    const isWood = i % 3 === 0;
+    const shape: ParticleShape = isWood ? 'shard' : i % 3 === 1 ? 'leaf' : 'streak';
+    spawn({
+      shape,
+      x: x + dir * rand(-6, 46),
+      y: y + rand(-16, 16),
+      vx: dir * rand(4.5, 11.5),
+      vy: rand(-2.8, 2.2),
+      gravity: isWood ? 0.18 : 0.04,
+      drag: 0.91,
+      life: rand(12, 22),
+      size0: shape === 'leaf' ? rand(4.5, 7.2) : rand(2.2, 4.2),
+      size1: 0.8,
+      color: isWood ? HUI_WOOD_LIGHT : pickHuiColor(),
+      alpha: 0.9,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.26, 0.26),
+    });
+  }
+}
+
+/** 2A 藤鞭抽击：翡翠+鎏金鞭梢残影与沿线飞叶。 */
+export function emitHuihuikuWhip(x: number, y: number, dir: number): void {
+  for (let i = 0; i < 14; i++) {
+    const t = i / 14;
+    const lx = x + dir * (22 + t * 124);
+    const ly = y + Math.sin(t * Math.PI * 1.5) * 18 + rand(-8, 8);
+    const shape: ParticleShape = i % 2 === 0 ? 'leaf' : 'streak';
+    spawn({
+      shape,
+      x: lx,
+      y: ly,
+      vx: dir * rand(2.2, 6.4),
+      vy: rand(-2.4, 1.8),
+      gravity: 0.05,
+      drag: 0.93,
+      life: rand(14, 24),
+      size0: shape === 'leaf' ? rand(4.4, 6.8) : rand(2.0, 3.6),
+      size1: 0.6,
+      color: i % 4 === 0 ? HUI_GOLD : HUI_LEAF_BRIGHT,
+      alpha: 0.88,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.22, 0.22),
+    });
+  }
+}
+
+/** 3A 木剑上挑 / 空A：缠叶木剑挑斩的鎏金花粉与飞叶弧光。 */
+export function emitHuihuikuSwordSlash(x: number, y: number, dir: number): void {
+  for (let i = 0; i < 16; i++) {
+    const a = -Math.PI * 0.72 + (i / 16) * Math.PI * 1.15;
+    const r = rand(26, 62);
+    const shape: ParticleShape = i % 3 === 0 ? 'leaf' : i % 3 === 1 ? 'star' : 'streak';
+    spawn({
+      shape,
+      x: x + dir * Math.cos(a) * r,
+      y: y + Math.sin(a) * r,
+      vx: dir * (Math.cos(a) * 3.8 + rand(1, 3.2)),
+      vy: Math.sin(a) * 4.2 - rand(1.2, 3.2),
+      gravity: 0.06,
+      drag: 0.94,
+      life: rand(15, 26),
+      size0: shape === 'leaf' ? rand(4.8, 7.6) : rand(2.6, 5.0),
+      size1: 0.7,
+      color: shape === 'star' ? HUI_GOLD : pickHuiColor(),
+      alpha: 0.92,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.24, 0.24),
+    });
+  }
+}
+
+/** 4A 落叶齐射：树枝收回振出扇形大量翠绿与鎏金落叶。 */
+export function emitHuihuikuLeafFan(x: number, y: number, dir: number): void {
+  for (let i = 0; i < 16; i++) {
+    const spread = rand(-0.62, 0.62);
+    const spd = rand(5.2, 12.2);
+    const shape: ParticleShape = i % 4 === 0 ? 'star' : 'leaf';
+    spawn({
+      shape,
+      x: x + rand(-8, 8),
+      y: y + rand(-14, 14),
+      vx: dir * Math.cos(spread) * spd,
+      vy: Math.sin(spread) * spd * 0.75 + rand(-1.2, 1.2),
+      gravity: 0.05,
+      drag: 0.93,
+      life: rand(18, 30),
+      size0: shape === 'leaf' ? rand(5.0, 8.2) : rand(2.8, 4.6),
+      size1: 1.2,
+      color: i % 3 === 0 ? HUI_GOLD : pickHuiColor(),
+      alpha: 0.92,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.32, 0.32),
+    });
+  }
+}
+
+/** 5A 落叶弹飞行尾迹：旋涡翠绿落叶 + 金色花粉。 */
+export function emitHuihuikuLeafOrbTrail(x: number, y: number, dir: number): void {
+  for (let i = 0; i < 2; i++) {
+    const shape: ParticleShape = i === 0 ? 'leaf' : 'star';
+    spawn({
+      shape,
+      x: x + rand(-12, 12),
+      y: y + rand(-12, 12),
+      vx: -dir * rand(1.2, 3.4) + rand(-0.8, 0.8),
+      vy: rand(-1.6, 1.6),
+      gravity: 0.03,
+      drag: 0.94,
+      life: rand(14, 24),
+      size0: shape === 'leaf' ? rand(4.8, 7.2) : rand(2.6, 4.4),
+      size1: 0.6,
+      color: i === 0 ? pickHuiColor() : HUI_GOLD,
+      alpha: 0.88,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.28, 0.28),
+    });
+  }
+}
+
+/** 落叶爆裂（5A 命中/消散、4A 齐射、古树散场）：双层金绿环 + 满屏旋转落叶。 */
+export function emitHuihuikuLeafBurst(x: number, y: number, big = true): void {
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 16,
+    size0: big ? 116 : 64,
+    size1: 14,
+    color: HUI_LEAF_BRIGHT,
+    alpha: 0.85,
+    ringAspect: 0.82,
+  });
+  if (big) {
+    spawn({
+      shape: 'ring',
+      x,
+      y,
+      life: 24,
+      size0: 164,
+      size1: 22,
+      color: HUI_GOLD,
+      alpha: 0.62,
+      ringAspect: 0.82,
+    });
+  }
+  const n = big ? 26 : 12;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + rand(-0.18, 0.18);
+    const s = rand(2.4, big ? 9.2 : 6.2);
+    const shape: ParticleShape = i % 4 === 0 ? 'star' : 'leaf';
+    spawn({
+      shape,
+      x: x + rand(-10, 10),
+      y: y + rand(-10, 10),
+      vx: Math.cos(a) * s,
+      vy: Math.sin(a) * s * 0.75 - rand(0.6, 2.6),
+      gravity: 0.08,
+      drag: 0.93,
+      life: rand(18, 34),
+      size0: shape === 'leaf' ? rand(5.2, 8.6) : rand(3.0, 5.2),
+      size1: 1.0,
+      color: pickHuiColor(),
+      alpha: 0.94,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.34, 0.34),
+    });
+  }
+}
+
+/** 1 技地脉木刺破土：碎石、木屑、冲天落叶与金绿地环。 */
+export function emitHuihuikuRootSpike(x: number, y: number): void {
+  spawn({ shape: 'ring', x, y, life: 16, size0: 120, size1: 18, color: HUI_LEAF_BRIGHT, alpha: 0.88, ringAspect: 0.45 });
+  spawn({ shape: 'ring', x, y, life: 24, size0: 170, size1: 26, color: HUI_GOLD, alpha: 0.65, ringAspect: 0.45 });
+  for (let i = 0; i < 24; i++) {
+    const isDebris = i % 3 === 0;
+    const shape: ParticleShape = isDebris ? 'shard' : i % 3 === 1 ? 'leaf' : 'streak';
+    spawn({
+      shape,
+      x: x + rand(-42, 42),
+      y: y - rand(0, 36),
+      vx: rand(-5.2, 5.2),
+      vy: -rand(4.2, 11.4),
+      gravity: isDebris ? 0.34 : 0.14,
+      drag: 0.94,
+      life: rand(16, 30),
+      size0: shape === 'leaf' ? rand(5.4, 8.6) : rand(3.0, 5.8),
+      size1: 0.9,
+      color: isDebris ? (i % 6 === 0 ? HUI_WOOD : '#8B6F52') : pickHuiColor(),
+      alpha: 0.94,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.3, 0.3),
+    });
+  }
+}
+
+/** 2 技根脉汲取：地面上升的翠绿+鎏金生命光脉与治愈光叶。 */
+export function emitHuihuikuHealPulse(x: number, y: number, isGold = false): void {
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 18,
+    size0: 88,
+    size1: 18,
+    color: isGold ? HUI_GOLD : '#86EFAC',
+    alpha: 0.78,
+    ringAspect: 0.42,
+  });
+  for (let i = 0; i < 14; i++) {
+    const a = rand(0, Math.PI * 2);
+    const rx = Math.cos(a) * rand(14, 46);
+    const shape: ParticleShape = i % 3 === 0 ? 'leaf' : i % 3 === 1 ? 'star' : 'dot';
+    spawn({
+      shape,
+      x: x + rx,
+      y: y - rand(0, 26),
+      vx: -rx * 0.025 + rand(-0.4, 0.4),
+      vy: -rand(2.4, 5.4),
+      gravity: -0.02,
+      drag: 0.97,
+      life: rand(20, 34),
+      size0: shape === 'leaf' ? rand(4.5, 7.2) : rand(2.8, 5.2),
+      size1: 0.6,
+      color: i % 2 === 0 ? '#86EFAC' : HUI_GOLD,
+      alpha: 0.92,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.18, 0.18),
+    });
+  }
+}
+
+/** 2 技 1 层树藤护甲挡下第 1 击碎裂：木藤碎片 + 翠绿碎叶 + 金色护盾波纹。 */
+export function emitHuihuikuVineArmorBreak(x: number, y: number): void {
+  spawn({ shape: 'ring', x, y, life: 15, size0: 96, size1: 16, color: HUI_LEAF_BRIGHT, alpha: 0.92, ringAspect: 0.9 });
+  spawn({ shape: 'ring', x, y, life: 22, size0: 130, size1: 20, color: HUI_GOLD, alpha: 0.72, ringAspect: 0.9 });
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2 + rand(-0.15, 0.15);
+    const s = rand(3.2, 8.0);
+    const isWood = i % 2 === 0;
+    spawn({
+      shape: isWood ? 'shard' : 'leaf',
+      x,
+      y,
+      vx: Math.cos(a) * s,
+      vy: Math.sin(a) * s - rand(0.5, 2.4),
+      gravity: isWood ? 0.22 : 0.08,
+      drag: 0.93,
+      life: rand(16, 26),
+      size0: isWood ? rand(3.4, 6.0) : rand(5.2, 8.0),
+      size1: 0.8,
+      color: isWood ? HUI_WOOD_LIGHT : pickHuiColor(),
+      alpha: 0.94,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.3, 0.3),
+    });
+  }
+}
+
+/** 3 技万叶古树树冠飘落的鎏金光屑与翠绿飞叶。 */
+export function emitHuihuikuAncientTreeAmbient(x: number, y: number): void {
+  const shape: ParticleShape = Math.random() < 0.65 ? 'leaf' : 'star';
+  spawn({
+    shape,
+    x: x + rand(-115, 115),
+    y: y - rand(110, 235),
+    vx: rand(-1.6, 1.6),
+    vy: rand(0.4, 2.0),
+    gravity: 0.025,
+    drag: 0.98,
+    life: rand(24, 42),
+    size0: shape === 'leaf' ? rand(4.8, 7.6) : rand(2.6, 4.6),
+    size1: 0.8,
+    color: shape === 'star' ? HUI_GOLD : pickHuiColor(),
+    alpha: 0.86,
+    rot: rand(0, Math.PI * 2),
+    spin: rand(-0.16, 0.16),
+  });
+}
+
+/** 绘绘骷弯曲木藤盾格挡时的嫩叶与金粉。 */
+export function emitHuihuikuGuardLeaves(x: number, y: number, dir: number): void {
+  for (let i = 0; i < 6; i++) {
+    spawn({
+      shape: i % 2 === 0 ? 'leaf' : 'star',
+      x: x + dir * rand(14, 30),
+      y: y + rand(-28, 18),
+      vx: dir * rand(1.4, 4.2) + rand(-1.2, 1.2),
+      vy: rand(-2.8, 1.2),
+      gravity: 0.06,
+      drag: 0.94,
+      life: rand(14, 22),
+      size0: rand(4.0, 6.5),
+      size1: 0.7,
+      color: i % 3 === 0 ? HUI_GOLD : HUI_LEAF_BRIGHT,
+      alpha: 0.9,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.24, 0.24),
+    });
+  }
 }

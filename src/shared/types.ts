@@ -294,6 +294,42 @@ export interface SkillMove {
     bulletDamage: number;
     bulletSpeedX: number;
   };
+  // 绘绘骷专属声明式扩展：4A 扇形落叶连射 / 1 技全屏地脉木刺 / 2 技插地引导治疗+树藤护甲 / 3 技场地中央万叶古树
+  leafVolleySpec?: {
+    frames: number[];
+    damage: number;
+    knockbackX: number;
+    flatEnergyGain: number;
+    speedX: number;
+  };
+  rootSpikeSpec?: {
+    spawnFrame: number;
+    warningLeadFrames: number;
+    damage: number;
+    radiusX: number;
+    radiusY: number;
+    hitstun: number;
+    knockbackX: number;
+    launchZ: number;
+    protectionGain: number;
+  };
+  healChannelSpec?: {
+    startFrame: number;
+    instantHeal: number;
+    tickHeal: number;
+    tickIntervalFrames: number;
+    tickCount: number;
+    vineArmorHits: number;
+  };
+  ancientTreeSpec?: {
+    spawnFrame: number;
+    durationFrames: number;
+    fireIntervalFrames: number;
+    leafDamage: number;
+    leafSpeedMin: number;
+    leafSpeedMax: number;
+    maxActiveLeaves: number;
+  };
 }
 
 export interface DualGuardSpec {
@@ -358,7 +394,7 @@ export interface CharacterConfig {
   // 独立领域技配置（如泷泽辰「领域·猫野大行军」）
   domainSkill?: DomainSpec;
   // 视觉主题标识（用于渲染角色专属外观与技能特效）
-  visualStyle?: 'default' | 'beisheng' | 'tianxi' | 'chen' | 'miya' | 'maomao';
+  visualStyle?: 'default' | 'beisheng' | 'tianxi' | 'chen' | 'miya' | 'maomao' | 'huihuiku';
   skillNames: {
     skill1: string;
     skill2: string;
@@ -370,7 +406,7 @@ export interface CharacterConfig {
 export interface SummonEntity {
   id: number;
   owner: PlayerId;
-  kind: 'mini_tianxi';
+  kind: 'mini_tianxi' | 'ancient_tree';
   x: number;
   y: number;
   z: number;
@@ -381,6 +417,10 @@ export interface SummonEntity {
   fireInterval: number;
   damage: number;
   rangeX: number;
+  leafSpeedMin?: number;
+  leafSpeedMax?: number;
+  maxActiveLeaves?: number;
+  fireCount?: number;
 }
 
 export type MatchRule = 'pve' | 'pvp';
@@ -397,7 +437,10 @@ export type ProjectileVisual =
   | 'star_spiral'
   | 'star_orbit'
   | 'star_rain'
-  | 'star_pentagram';
+  | 'star_pentagram'
+  | 'leaf_fan'
+  | 'leaf_orb'
+  | 'tree_leaf';
 
 export interface Projectile {
   id: number;
@@ -468,9 +511,13 @@ export interface WarningZone {
   maxTimer: number;
   damage: number;
   color: string;
-  kind?: 'boss_bomb' | 'cat_claw' | 'star_meteor' | 'nebula_giant_star' | 'star_orbit_seed';
+  kind?: 'boss_bomb' | 'cat_claw' | 'star_meteor' | 'nebula_giant_star' | 'star_orbit_seed' | 'root_spike';
   noStun?: boolean;
   isRainbow?: boolean;
+  hitstun?: number;
+  knockbackX?: number;
+  launchZ?: number;
+  protectionGain?: number;
   pentagramStarDamage?: number;
   orbitSeedIndex?: number;
   orbitSeedCount?: number;
@@ -500,6 +547,11 @@ export type EffectKind =
   | 'starShatter'
   | 'starMeteorImpact'
   | 'nebulaBurst'
+  | 'rootSpikeBurst'
+  | 'leafBurst'
+  | 'vineArmorBreak'
+  | 'healPulse'
+  | 'ancientTreeRise'
   | 'floatingText';
 
 export interface EffectEvent {
@@ -573,6 +625,9 @@ export interface Fighter {
   catHeadRainFrames: number;
   catHeadRainMaxFrames: number;
   catHeadRainTick: number;
+  // 绘绘骷 2 技引导治疗专属：1 层树藤护甲与已完成跳数
+  vineArmorStacks: number;
+  healChannelTicksDone: number;
 
   // 招式辅助状态（二段命中、抓投目标、普攻段间冷却与双格挡反馈）
   secondHitDone: boolean;

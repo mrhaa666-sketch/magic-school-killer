@@ -161,6 +161,8 @@ function createFighter(
     catHeadRainFrames: 0,
     catHeadRainMaxFrames: 0,
     catHeadRainTick: 0,
+    vineArmorStacks: 0,
+    healChannelTicksDone: 0,
     secondHitDone: false,
     grabbedTargetId: null,
     grabSlamCount: 0,
@@ -368,6 +370,8 @@ function enterState(f: Fighter, next: Fighter['state']): void {
     f.projectileSpawned = false;
     f.parryActiveFrames = 0;
     f.lastSkill3WasShot = false;
+    f.vineArmorStacks = 0;
+    f.healChannelTicksDone = 0;
   }
   if (next !== 'guard') {
     f.guardHoldFrames = 0;
@@ -1304,8 +1308,8 @@ function applyHit(
     const dualGuard = defender.config.dualGuard;
     let damageReduction = defender.config.baseGuardReduction ?? GUARD_DAMAGE_REDUCTION;
     let allowPerfectGuard = true;
-    let guardLabelPrefix = '格挡';
-    let guardSparkColor = '#38bdf8';
+    let guardLabelPrefix = defender.config.visualStyle === 'huihuiku' ? '木藤格挡' : '格挡';
+    let guardSparkColor = defender.config.visualStyle === 'huihuiku' ? '#A3D977' : '#38bdf8';
 
     if (dualGuard) {
       const distToAttacker = Math.hypot(
@@ -1423,6 +1427,23 @@ function applyHit(
 
   // 抓取连砸起手命中（如泷泽辰 3 技能：捕获后锁定目标，交由后续 3 段砸地打出 3 × 90 伤害）
   if (move.grabSlam && move.damage === 0) {
+    if (defender.vineArmorStacks > 0) {
+      defender.vineArmorStacks--;
+      state.hitstopFrames = Math.max(state.hitstopFrames, 5);
+      state.screenShake = Math.max(state.screenShake, 4);
+      pushEffect(state, 'vineArmorBreak', defender.x, defender.y, defender.z + 64, 20, '#A3D977');
+      pushEffect(
+        state,
+        'floatingText',
+        defender.x,
+        defender.y,
+        defender.z + 135,
+        30,
+        '#A3D977',
+        '树藤护甲抵挡!',
+      );
+      return true;
+    }
     attacker.grabbedTargetId = defender.id;
     attacker.grabSlamCount = 0;
     defender.dashFrames = 0;
@@ -1605,12 +1626,29 @@ function applyHit(
     return true;
   }
 
-  // 无僵直技能（如北笙 1A 奶泡 / 2A 奶束）：只造成伤害与击退，不打断对手动作
+  // 无僵直技能（如北笙 1A 奶泡 / 2A 奶束 / 飞叶弹幕）：只造成伤害与击退，不打断对手动作
   if (move.noStun || move.hitstun <= 0) {
-    if (move.knockbackX > 0 && defender.superArmorFrames <= 0) {
+    if (move.knockbackX > 0 && defender.superArmorFrames <= 0 && defender.vineArmorStacks <= 0) {
       const pushDir: Facing = sourceX <= defender.x ? 1 : -1;
       defender.x = clamp(defender.x + pushDir * move.knockbackX * 2.2, ARENA_MIN_X, ARENA_MAX_X);
     }
+    return true;
+  }
+
+  // 绘绘骷 2 技 1 层树藤护甲：抵挡第 1 次带僵直攻击（护甲碎裂、保持治疗不中断），第 2 下正常打断
+  if (defender.vineArmorStacks > 0) {
+    defender.vineArmorStacks--;
+    pushEffect(state, 'vineArmorBreak', defender.x, defender.y, defender.z + 64, 20, '#A3D977');
+    pushEffect(
+      state,
+      'floatingText',
+      defender.x,
+      defender.y,
+      defender.z + 135,
+      30,
+      '#A3D977',
+      '树藤护甲抵挡!',
+    );
     return true;
   }
 
@@ -1837,21 +1875,21 @@ function updateFighter(
       f.state !== 'ko' &&
       f.catHeadRainTick % rainSpec.fireIntervalFrames === 0
     ) {
-      // 动态留出宽约 74px 的波形安全走廊，让对手可走位或瞬步躲避
+      // 动态留出宽约 112px 的波形安全走廊，每波仅发射 2~3 颗，确保大部分弹幕都能靠走位或瞬步躲开
       const waveIdx = Math.floor(f.catHeadRainTick / rainSpec.fireIntervalFrames);
       const laneSpan = ARENA_MAX_Y - ARENA_MIN_Y;
       const safeCenterY =
-        ARENA_MIN_Y + laneSpan * (0.5 + 0.34 * Math.sin(waveIdx * 0.55));
-      const safeHalfGap = 38;
-      const laneCount = 5;
+        ARENA_MIN_Y + laneSpan * (0.5 + 0.3 * Math.sin(waveIdx * 0.42));
+      const safeHalfGap = 56;
+      const laneCount = 4;
       for (let k = 0; k < laneCount; k++) {
         const laneRatio = (k + 0.5) / laneCount;
-        const jitter = ((waveIdx * 17 + k * 31) % 15) - 7;
-        const py = clamp(ARENA_MIN_Y + laneRatio * laneSpan + jitter, ARENA_MIN_Y + 6, ARENA_MAX_Y - 6);
+        const jitter = ((waveIdx * 17 + k * 31) % 13) - 6;
+        const py = clamp(ARENA_MIN_Y + laneRatio * laneSpan + jitter, ARENA_MIN_Y + 8, ARENA_MAX_Y - 8);
         if (Math.abs(py - safeCenterY) < safeHalfGap) continue;
-        const starCol = pickMaomaoStarColor(f, waveIdx * 5 + k);
-        const speedJitter = (((waveIdx + k * 3) % 5) - 2) * 0.45;
-        const vyDrift = Math.sin(waveIdx * 0.7 + k * 1.4) * 0.48;
+        const starCol = pickMaomaoStarColor(f, waveIdx * 4 + k);
+        const speedJitter = (((waveIdx + k * 3) % 5) - 2) * 0.35;
+        const vyDrift = Math.sin(waveIdx * 0.6 + k * 1.4) * 0.32;
         state.projectiles.push({
           id: state.nextEntityId++,
           owner: f.id,
@@ -1862,9 +1900,9 @@ function updateFighter(
           vx: rainSpec.bulletSpeedX + speedJitter,
           vy: vyDrift,
           facing: 1,
-          width: 30,
-          height: 30,
-          depthY: 28,
+          width: 26,
+          height: 26,
+          depthY: 24,
           life: 145,
           maxLife: 145,
           hitDone: false,
@@ -2250,6 +2288,7 @@ function updateFighter(
         const spec = move.projectile;
         const isMiyaShot = f.currentSkill === 'skill3' && f.lastSkill3WasShot;
         const isMaomao = f.config.visualStyle === 'maomao';
+        const isHuihuiku = f.config.visualStyle === 'huihuiku';
         const spawnX = f.x + f.facing * spec.offsetX;
         const spawnZ = f.z + spec.offsetZ;
         if (isMiyaShot) {
@@ -2271,6 +2310,7 @@ function updateFighter(
             ? 'star_large'
             : 'star_small'
           : undefined;
+        const huihuikuVisual = isHuihuiku && move.id === 'atk5' ? 'leaf_orb' : undefined;
         state.projectiles.push({
           id: state.nextEntityId++,
           owner: f.id,
@@ -2290,7 +2330,7 @@ function updateFighter(
           color: starCol ? starCol.color : spec.color,
           coreColor: starCol ? starCol.coreColor : spec.coreColor,
           isRainbow: starCol ? starCol.isRainbow : undefined,
-          visual: isMiyaShot ? 'm45a1_bullet' : maomaoVisual,
+          visual: isMiyaShot ? 'm45a1_bullet' : (maomaoVisual ?? huihuikuVisual),
           damageOverride: move.projectileDamageOverride,
           moveOverride: isMiyaShot ? move : undefined,
           splitOnEnd: move.starSplitSpec ? { ...move.starSplitSpec } : undefined,
@@ -2455,6 +2495,152 @@ function updateFighter(
           f.domainFrames > 0 ? '#38BDF8' : '#FDE047',
           '巨猫吐星雨!',
         );
+      }
+
+      // 绘绘骷 4A：树收回右臂振出 3 波扇形落叶齐射（每波 18 伤 + 0.6 回能 + 击退）
+      if (move.leafVolleySpec) {
+        const vIdx = move.leafVolleySpec.frames.indexOf(f.stateFrame);
+        if (vIdx >= 0) {
+          const lv = move.leafVolleySpec;
+          const vyOff = vIdx === 0 ? 0 : vIdx === 1 ? -1.4 : 1.4;
+          const spawnX = f.x + f.facing * 42;
+          const spawnZ = f.z + 56 + (vIdx === 1 ? 10 : vIdx === 2 ? -8 : 0);
+          state.projectiles.push({
+            id: state.nextEntityId++,
+            owner: f.id,
+            skillId: move.id,
+            x: spawnX,
+            y: f.y,
+            z: spawnZ,
+            vx: f.facing * lv.speedX,
+            vy: vyOff,
+            facing: f.facing,
+            width: 68,
+            height: 58,
+            depthY: 50,
+            life: 24,
+            maxLife: 24,
+            hitDone: false,
+            color: vIdx === 1 ? '#E5C158' : '#A3D977',
+            coreColor: '#FEF9C3',
+            visual: 'leaf_fan',
+            damageOverride: lv.damage,
+          });
+          pushEffect(state, 'leafBurst', spawnX, f.y, spawnZ, 16, '#A3D977', undefined, f.facing);
+        }
+      }
+
+      // 绘绘骷 1 技能：地脉木刺（全屏直接锁定敌人当前脚下，先出 0.35s 土裂+金绿根须预警圈）
+      if (move.rootSpikeSpec && f.stateFrame === move.rootSpikeSpec.spawnFrame) {
+        const rs = move.rootSpikeSpec;
+        const opp = state.fighters[f.id === 0 ? 1 : 0];
+        const tx = clamp(
+          opp.state !== 'ko' ? opp.x : f.x + f.facing * 260,
+          ARENA_MIN_X + 36,
+          ARENA_MAX_X - 36,
+        );
+        const ty = clamp(
+          opp.state !== 'ko' ? opp.y : f.y,
+          ARENA_MIN_Y + 14,
+          ARENA_MAX_Y - 14,
+        );
+        state.warningZones.push({
+          id: state.nextEntityId++,
+          owner: f.id,
+          x: tx,
+          y: ty,
+          radiusX: rs.radiusX,
+          radiusY: rs.radiusY,
+          timer: rs.warningLeadFrames,
+          maxTimer: rs.warningLeadFrames,
+          damage: rs.damage,
+          color: '#A3D977',
+          kind: 'root_spike',
+          hitstun: rs.hitstun,
+          knockbackX: rs.knockbackX,
+          launchZ: rs.launchZ,
+          protectionGain: rs.protectionGain,
+        });
+        state.screenShake = Math.max(state.screenShake, 3);
+      }
+
+      // 绘绘骷 2 技能：根脉汲取（插地瞬间保底回 60 + 每 14 帧回 40 × 5 = 260 HP，自带 1 层树藤护甲）
+      if (move.healChannelSpec) {
+        const hc = move.healChannelSpec;
+        if (f.stateFrame === hc.startFrame) {
+          f.vineArmorStacks = hc.vineArmorHits;
+          f.healChannelTicksDone = 0;
+          const prevHp = f.hp;
+          f.hp = Math.min(f.maxHp, f.hp + hc.instantHeal);
+          const gained = f.hp - prevHp;
+          pushEffect(state, 'healPulse', f.x, f.y, f.z + 18, 22, '#A3D977');
+          pushEffect(
+            state,
+            'floatingText',
+            f.x,
+            f.y,
+            f.z + 132,
+            32,
+            '#86EFAC',
+            gained > 0 ? `+${gained} HP` : '生命已满',
+          );
+        } else if (
+          f.stateFrame > hc.startFrame &&
+          f.healChannelTicksDone < hc.tickCount &&
+          (f.stateFrame - hc.startFrame) % hc.tickIntervalFrames === 0
+        ) {
+          f.healChannelTicksDone++;
+          const prevHp = f.hp;
+          f.hp = Math.min(f.maxHp, f.hp + hc.tickHeal);
+          const gained = f.hp - prevHp;
+          pushEffect(state, 'healPulse', f.x, f.y, f.z + 24, 18, '#E5C158');
+          if (gained > 0) {
+            pushEffect(
+              state,
+              'floatingText',
+              f.x,
+              f.y,
+              f.z + 124 + f.healChannelTicksDone * 4,
+              26,
+              '#86EFAC',
+              `+${gained} HP`,
+            );
+          }
+        }
+      }
+
+      // 绘绘骷 3 技能：万叶古树（场地正中央破土升起世界古树持续 6s，全图高频随机发射飞叶，期间本体自由行动）
+      if (move.ancientTreeSpec && f.stateFrame === move.ancientTreeSpec.spawnFrame) {
+        const at = move.ancientTreeSpec;
+        for (let idx = state.summons.length - 1; idx >= 0; idx--) {
+          if (state.summons[idx].owner === f.id && state.summons[idx].kind === 'ancient_tree') {
+            state.summons.splice(idx, 1);
+          }
+        }
+        const treeX = (ARENA_MIN_X + ARENA_MAX_X) / 2;
+        const treeY = (ARENA_MIN_Y + ARENA_MAX_Y) / 2;
+        state.summons.push({
+          id: state.nextEntityId++,
+          owner: f.id,
+          kind: 'ancient_tree',
+          x: treeX,
+          y: treeY,
+          z: 0,
+          facing: 1,
+          life: at.durationFrames,
+          maxLife: at.durationFrames,
+          fireCooldown: 14,
+          fireInterval: at.fireIntervalFrames,
+          damage: at.leafDamage,
+          rangeX: 900,
+          leafSpeedMin: at.leafSpeedMin,
+          leafSpeedMax: at.leafSpeedMax,
+          maxActiveLeaves: at.maxActiveLeaves,
+          fireCount: 0,
+        });
+        state.screenShake = Math.max(state.screenShake, 11);
+        pushEffect(state, 'ancientTreeRise', treeX, treeY, 0, 32, '#E5C158');
+        pushEffect(state, 'floatingText', treeX, treeY, 220, 42, '#E5C158', '万叶古树降临!');
       }
 
       if (f.stateFrame >= move.totalFrames) {
@@ -2723,12 +2909,76 @@ function resolveCombatHits(state: GameState): void {
     }
   }
 
-  // 召唤物步进（如两只小恬溪从天而降悬浮 + 高频短距无僵直音波）
+  // 召唤物步进（小恬溪悬浮音波 / 绘绘骷场地中央万叶古树全图高频飞叶）
   for (let i = state.summons.length - 1; i >= 0; i--) {
     const s = state.summons[i];
     s.life--;
     if (s.life <= 0) {
+      if (s.kind === 'ancient_tree') {
+        pushEffect(state, 'leafBurst', s.x, s.y, 120, 26, '#E5C158');
+      }
       state.summons.splice(i, 1);
+      continue;
+    }
+
+    if (s.kind === 'ancient_tree') {
+      s.fireCooldown--;
+      if (s.fireCooldown <= 0) {
+        const count = s.fireCount ?? 0;
+        s.fireCount = count + 1;
+        // 交替 5/6 帧发射 => 约 11 片/秒，画面壮观且稳保 60FPS
+        s.fireCooldown = count % 2 === 0 ? s.fireInterval : s.fireInterval + 1;
+
+        let activeTreeLeaves = 0;
+        for (let k = 0; k < state.projectiles.length; k++) {
+          const proj = state.projectiles[k];
+          if (proj.owner === s.owner && proj.visual === 'tree_leaf') activeTreeLeaves++;
+        }
+        if (activeTreeLeaves < (s.maxActiveLeaves ?? 36)) {
+          const enemy = state.fighters[s.owner === 0 ? 1 : 0];
+          const seed = (state.frame * 2654435761 + s.id * 97 + count * 374761393) >>> 0;
+          const r1 = (seed % 1000) / 1000;
+          const r2 = ((seed >>> 10) % 1000) / 1000;
+          const r3 = ((seed >>> 20) % 1000) / 1000;
+
+          // 每第 3 片略微偏向对手所在区域增加压迫感，其余完全全图 360° 随机扩散
+          let angle = r1 * Math.PI * 2;
+          if (count % 3 === 0 && enemy.state !== 'ko') {
+            const toEnemy = Math.atan2((enemy.y - s.y) / 0.56, enemy.x - s.x);
+            angle = toEnemy + (r1 - 0.5) * 0.95;
+          }
+          const spdMin = s.leafSpeedMin ?? 10.5;
+          const spdMax = s.leafSpeedMax ?? 15.5;
+          const spd = spdMin + (spdMax - spdMin) * r2;
+          const spawnZ = 92 + r3 * 118;
+          const spawnOffX = Math.cos(angle) * (24 + r2 * 38);
+          const spawnOffY = Math.sin(angle) * 18;
+          const isGoldLeaf = count % 4 === 0;
+          state.projectiles.push({
+            id: state.nextEntityId++,
+            owner: s.owner,
+            skillId: 'skill3',
+            x: s.x + spawnOffX,
+            y: clamp(s.y + spawnOffY, ARENA_MIN_Y - 12, ARENA_MAX_Y + 12),
+            z: spawnZ,
+            vx: Math.cos(angle) * spd,
+            vy: Math.sin(angle) * spd * 0.54,
+            vz: -(0.75 + r2 * 0.85),
+            facing: Math.cos(angle) >= 0 ? 1 : -1,
+            width: 24,
+            height: 20,
+            depthY: 36,
+            life: 64,
+            maxLife: 64,
+            hitDone: false,
+            color: isGoldLeaf ? '#E5C158' : '#A3D977',
+            coreColor: '#FEF9C3',
+            noStun: true,
+            visual: 'tree_leaf',
+            damageOverride: s.damage,
+          });
+        }
+      }
       continue;
     }
 
@@ -2992,6 +3242,8 @@ function resolveCombatHits(state: GameState): void {
         }
         if (p.visual === 'star_small' || p.visual === 'star_large' || p.visual === 'star_spiral') {
           pushEffect(state, 'starShatter', p.x, p.y, p.z, 16, p.color);
+        } else if (p.visual === 'leaf_orb' || p.visual === 'leaf_fan') {
+          pushEffect(state, 'leafBurst', p.x, p.y, p.z, p.visual === 'leaf_orb' ? 22 : 14, p.color);
         }
         if (p.splitOnEnd) {
           spawnStarSplit(p, attacker);
@@ -3013,6 +3265,8 @@ function resolveCombatHits(state: GameState): void {
           spawnStarSplit(p, attacker);
         } else if (p.visual === 'star_small' || p.visual === 'star_large') {
           pushEffect(state, 'starShatter', p.x, p.y, p.z, 14, p.color);
+        } else if (p.visual === 'leaf_orb') {
+          pushEffect(state, 'leafBurst', p.x, p.y, p.z, 20, p.color);
         }
       }
       state.projectiles.splice(i, 1);
@@ -3086,40 +3340,58 @@ function resolveCombatHits(state: GameState): void {
       const isCatClaw = wz.kind === 'cat_claw';
       const isStarMeteor = wz.kind === 'star_meteor';
       const isNebulaGiant = wz.kind === 'nebula_giant_star';
-      const fxKind = isCatClaw
-        ? 'catClawStrike'
-        : isStarMeteor || isNebulaGiant
-          ? 'starMeteorImpact'
-          : 'sonicBomb';
+      const isRootSpike = wz.kind === 'root_spike';
+      const fxKind = isRootSpike
+        ? 'rootSpikeBurst'
+        : isCatClaw
+          ? 'catClawStrike'
+          : isStarMeteor || isNebulaGiant
+            ? 'starMeteorImpact'
+            : 'sonicBomb';
       pushEffect(
         state,
         fxKind,
         wz.x,
         wz.y,
-        isCatClaw ? 24 : isStarMeteor || isNebulaGiant ? 36 : 48,
-        isNebulaGiant ? 26 : isCatClaw ? 22 : 20,
+        isRootSpike ? 0 : isCatClaw ? 24 : isStarMeteor || isNebulaGiant ? 36 : 48,
+        isRootSpike ? 24 : isNebulaGiant ? 26 : isCatClaw ? 22 : 20,
         wz.color,
         undefined,
         attacker.facing,
       );
-      state.screenShake = Math.max(state.screenShake, isNebulaGiant ? 7 : isStarMeteor ? 6 : isCatClaw ? 6 : 5);
+      state.screenShake = Math.max(
+        state.screenShake,
+        isRootSpike ? 7 : isNebulaGiant ? 7 : isStarMeteor ? 6 : isCatClaw ? 6 : 5,
+      );
       const normX = (defender.x - wz.x) / wz.radiusX;
       const normY = (defender.y - wz.y) / wz.radiusY;
-      const zCap = isCatClaw ? 105 : isStarMeteor || isNebulaGiant ? 115 : 75;
+      const zCap = isRootSpike ? 112 : isCatClaw ? 105 : isStarMeteor || isNebulaGiant ? 115 : 75;
       if (normX * normX + normY * normY <= 1.05 && defender.z < zCap) {
         const blastMove: SkillMove = {
-          ...getFighterMove(attacker, isStarMeteor ? 'skill1' : 'atk1'),
+          ...getFighterMove(attacker, isRootSpike || isStarMeteor ? 'skill1' : 'atk1'),
           damage: wz.damage,
-          knockbackX: wz.noStun ? 2.5 : isStarMeteor ? 5.5 : 5.0,
-          launchZ: isStarMeteor ? 6.5 : 0,
-          hitstun: wz.noStun ? 0 : isStarMeteor ? 18 : 8,
-          noStun: Boolean(wz.noStun),
-          hitstop: wz.noStun ? 2 : isStarMeteor ? 4 : 2,
-          protectionGain: isStarMeteor ? 6 : 0,
+          knockbackX: isRootSpike
+            ? (wz.knockbackX ?? 5.5)
+            : wz.noStun
+              ? 2.5
+              : isStarMeteor
+                ? 5.5
+                : 5.0,
+          launchZ: isRootSpike ? (wz.launchZ ?? 9.0) : isStarMeteor ? 6.5 : 0,
+          hitstun: isRootSpike
+            ? (wz.hitstun ?? 28)
+            : wz.noStun
+              ? 0
+              : isStarMeteor
+                ? 18
+                : 8,
+          noStun: isRootSpike ? false : Boolean(wz.noStun),
+          hitstop: isRootSpike ? 7 : wz.noStun ? 2 : isStarMeteor ? 4 : 2,
+          protectionGain: isRootSpike ? (wz.protectionGain ?? 16) : isStarMeteor ? 6 : 0,
           energyGainMultiplier: 0,
           flatEnergyGain: 0,
           canHitGround: true,
-          shake: isStarMeteor ? 6 : isCatClaw ? 5 : 4,
+          shake: isRootSpike ? 8 : isStarMeteor ? 6 : isCatClaw ? 5 : 4,
         };
         applyHit(state, attacker, defender, blastMove, wz.x, wz.y, 40, wz.x);
       }

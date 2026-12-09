@@ -14,8 +14,8 @@ export function drawHud(
 ): void {
   const [f0, f1] = state.fighters;
 
-  drawTopBars(ctx, f0, true);
-  drawTopBars(ctx, f1, false);
+  drawTopBars(ctx, f0, true, state);
+  drawTopBars(ctx, f1, false, state);
 
   // 正中手游盾牌式倒计时牌（PVP 倒计时 / PVE 计时）
   ctx.save();
@@ -91,6 +91,7 @@ function drawTopBars(
   ctx: CanvasRenderingContext2D,
   f: Fighter,
   isLeft: boolean,
+  state: GameState,
 ): void {
   const avatarR = 30;
   const avatarCx = isLeft ? 50 : STAGE_WIDTH - 50;
@@ -354,6 +355,21 @@ function drawTopBars(
       text: `弹匣 ${f.ammoCount}/${f.maxAmmoCount}`,
       color: '#C2A679',
       width: 82,
+    });
+  }
+  if (f.vineArmorStacks > 0) {
+    pills.push({
+      text: `树藤护甲 ×${f.vineArmorStacks}`,
+      color: '#A3D977',
+      width: 90,
+    });
+  }
+  const ancientTree = state.summons.find((s) => s.owner === f.id && s.kind === 'ancient_tree');
+  if (ancientTree) {
+    pills.push({
+      text: `万叶古树 ${(ancientTree.life / FPS).toFixed(1)}s`,
+      color: '#E5C158',
+      width: 112,
     });
   } else if (f.parryActiveFrames > 0) {
     pills.push({

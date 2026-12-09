@@ -438,7 +438,11 @@ export function computeAiInput(state: GameState, playerId: PlayerId = 1): InputF
       if (nextIdx >= 0 && nextIdx < maxBasic) {
         const nextMove = getFighterMove(ai, curMove.nextCombo);
         const allowFollowup = ((f * 17) % 100) / 100 < diff.aiComboFollowupChance;
-        if (allowFollowup && canMoveHitTarget(ai, target, nextMove, true) && f % comboMod === 0) {
+        const canHitNext =
+          nextMove.leafVolleySpec !== undefined
+            ? absX < 340 && absY < 68
+            : canMoveHitTarget(ai, target, nextMove, true);
+        if (allowFollowup && canHitNext && f % comboMod === 0) {
           input.moveX = dirToTarget;
           input.attack = true;
         }
@@ -470,9 +474,11 @@ export function computeAiInput(state: GameState, playerId: PlayerId = 1): InputF
   ) {
     const canCastS3 = s3Move.activateFormFrames
       ? absX < 460
-      : canMoveHitTarget(ai, target, s3Move, true);
+      : s3Move.ancientTreeSpec
+        ? !state.summons.some((s) => s.owner === ai.id && s.kind === 'ancient_tree')
+        : canMoveHitTarget(ai, target, s3Move, true);
     if (canCastS3) {
-      if (!isFacingTarget && !s3Move.activateFormFrames) {
+      if (!isFacingTarget && !s3Move.activateFormFrames && !s3Move.ancientTreeSpec) {
         input.moveX = dirToTarget;
         return input;
       }
@@ -487,10 +493,10 @@ export function computeAiInput(state: GameState, playerId: PlayerId = 1): InputF
     ai.weakenedFrames === 0 &&
     ai.energy >= s1Move.energyCost &&
     ai.cooldowns.skill1 === 0 &&
-    canMoveHitTarget(ai, target, s1Move, true) &&
+    (s1Move.rootSpikeSpec ? target.state !== 'ko' : canMoveHitTarget(ai, target, s1Move, true)) &&
     f % skill1Mod === 0
   ) {
-    if (!isFacingTarget && !s1Move.summonSpec) {
+    if (!isFacingTarget && !s1Move.summonSpec && !s1Move.rootSpikeSpec) {
       input.moveX = dirToTarget;
       return input;
     }
@@ -499,12 +505,14 @@ export function computeAiInput(state: GameState, playerId: PlayerId = 1): InputF
     return input;
   }
 
-  // 7. 释放 2 技能（虚弱期禁技）
+  // 7. 释放 2 技能（虚弱期禁技；绘绘骷治疗技仅在血量 < 72% 且距离较安全时施放）
   if (
     ai.weakenedFrames === 0 &&
     ai.energy >= s2Move.energyCost &&
     ai.cooldowns.skill2 === 0 &&
-    canMoveHitTarget(ai, target, s2Move, true) &&
+    (s2Move.healChannelSpec
+      ? ai.hp < ai.maxHp * 0.72 && absX > 170 && !enemyThreatClose && !incomingProj
+      : canMoveHitTarget(ai, target, s2Move, true)) &&
     f % skill2Mod === 0
   ) {
     input.moveX = dirToTarget;
