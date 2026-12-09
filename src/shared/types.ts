@@ -350,9 +350,10 @@ export interface SkillMove {
     flatEnergyGain: number;
   };
   spatialOctaSpec?: {
-    spawnFrame: number;
-    count: number;
-    length: number;
+    waves: number[];
+    slashesPerWave: number;
+    radiusX: number;
+    radiusY: number;
     warningFrames: number;
     damage: number;
     capDamage: number;
@@ -632,6 +633,7 @@ export type EffectKind =
   | 'healPulse'
   | 'ancientTreeRise'
   | 'spatialSlashBurst'
+  | 'spatialOctagonField'
   | 'spatialDomainBurst'
   | 'floatingText';
 

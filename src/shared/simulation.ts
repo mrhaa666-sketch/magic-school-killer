@@ -2840,42 +2840,76 @@ function updateFighter(
         pushEffect(state, 'spatialSlashBurst', f.x + f.facing * 58, f.y, f.z + 40, 18, '#A78BFA');
       }
 
-      // 晓月鴣糸 1 技能：八方裂斩（自身为中心向 8 方向放射极细空间斩，同目标封顶 130 伤）
-      if (move.spatialOctaSpec && f.stateFrame === move.spatialOctaSpec.spawnFrame) {
+      // 晓月鴣糸 1 技能：八方裂斩（自身 10 米内八边形范围爆发 3 波共 21 道密集交错空间斩，同目标封顶 130 伤）
+      if (move.spatialOctaSpec) {
         const os = move.spatialOctaSpec;
-        const batchId = state.nextEntityId++;
-        const cx = f.x;
-        const cy = f.y - f.z - 58;
-        for (let k = 0; k < os.count; k++) {
-          const ang = (k / os.count) * Math.PI * 2 + 0.14;
-          const x2 = cx + Math.cos(ang) * os.length;
-          const y2 = cy + Math.sin(ang) * os.length * 0.68;
-          state.spatialSlashes.push({
-            id: state.nextEntityId++,
-            owner: f.id,
-            x1: cx + Math.cos(ang) * 16,
-            y1: cy + Math.sin(ang) * 12,
-            x2,
-            y2,
-            groundY: f.y,
-            depthY: move.depthY + 26,
-            warningFrames: os.warningFrames,
-            maxWarningFrames: os.warningFrames,
-            life: 20,
-            maxLife: 20,
-            damage: os.damage,
-            hitstun: move.hitstun,
-            knockbackX: move.knockbackX,
-            launchZ: move.launchZ,
-            protectionGain: 4,
-            hitDone: false,
-            source: 'skill1_octa',
-            batchId,
-            batchCapDamage: os.capDamage,
-          });
+        const waveIdx = os.waves.indexOf(f.stateFrame);
+        if (waveIdx >= 0) {
+          const batchId = 700000 + f.id * 100000 + (state.frame - f.stateFrame);
+          const cx = f.x;
+          const cy = f.y - f.z - 56;
+          // 预计算八边形 8 个顶点（旋转 22.5° 使上下左右均为平直边，八边形轮廓最清晰）
+          const verts: Array<{ x: number; y: number }> = [];
+          for (let v = 0; v < 8; v++) {
+            const a = (v / 8) * Math.PI * 2 + Math.PI / 8;
+            verts.push({
+              x: cx + Math.cos(a) * os.radiusX,
+              y: cy + Math.sin(a) * os.radiusY,
+            });
+          }
+
+          // 第 1 波时亮起八边形结界框与爆发反馈
+          if (waveIdx === 0) {
+            state.screenShake = Math.max(state.screenShake, 7);
+            pushEffect(state, 'spatialOctagonField', f.x, f.y, f.z + 56, 28, '#7DD3FC');
+            pushEffect(state, 'spatialSlashBurst', f.x, f.y, f.z + 56, 20, '#A78BFA');
+          }
+
+          // 在八边形内部沿不同边之间密集交错切割（起止点严格落在八边形边上）
+          for (let k = 0; k < os.slashesPerWave; k++) {
+            const seed = ((waveIdx * 7919 + k * 2654435761 + state.frame * 97 + f.id * 313) >>> 0);
+            const e1 = (waveIdx * 3 + k) % 8;
+            // 选择对面或斜对面边（间隔 3~5 条边），确保斩线贯穿八边形内部形成密集刀网
+            const e2 = (e1 + 3 + (seed % 3)) % 8;
+            const t1 = 0.12 + ((seed % 1000) / 1000) * 0.76;
+            const t2 = 0.12 + (((seed >>> 10) % 1000) / 1000) * 0.76;
+            const a1 = verts[e1];
+            const b1 = verts[(e1 + 1) % 8];
+            const a2 = verts[e2];
+            const b2 = verts[(e2 + 1) % 8];
+            const x1 = a1.x + (b1.x - a1.x) * t1;
+            const y1 = a1.y + (b1.y - a1.y) * t1;
+            const x2 = a2.x + (b2.x - a2.x) * t2;
+            const y2 = a2.y + (b2.y - a2.y) * t2;
+
+            if (state.spatialSlashes.length >= 64) {
+              state.spatialSlashes.shift();
+            }
+            state.spatialSlashes.push({
+              id: state.nextEntityId++,
+              owner: f.id,
+              x1,
+              y1,
+              x2,
+              y2,
+              groundY: f.y,
+              depthY: move.depthY + 24,
+              warningFrames: os.warningFrames,
+              maxWarningFrames: os.warningFrames,
+              life: 16,
+              maxLife: 16,
+              damage: os.damage,
+              hitstun: waveIdx === 0 ? move.hitstun : 10,
+              knockbackX: waveIdx === os.waves.length - 1 ? move.knockbackX : 2.2,
+              launchZ: waveIdx === os.waves.length - 1 ? move.launchZ : 0,
+              protectionGain: 2,
+              hitDone: false,
+              source: 'skill1_octa',
+              batchId,
+              batchCapDamage: os.capDamage,
+            });
+          }
         }
-        state.screenShake = Math.max(state.screenShake, 7);
-        pushEffect(state, 'spatialSlashBurst', f.x, f.y, f.z + 58, 22, '#7DD3FC');
       }
 
       // 晓月鴣糸 2 技能：五连空间斩（前方高频连续发射 5 道角度交错的空间斩）

@@ -121,8 +121,8 @@ function getMoveEffectiveRange(move: SkillMove): {
   if (move.spatialOctaSpec) {
     return {
       minX: 0,
-      maxX: move.spatialOctaSpec.length - 15,
-      maxY: 90,
+      maxX: move.spatialOctaSpec.radiusX - 15,
+      maxY: 110,
       requiresFacing: false,
     };
   }

@@ -478,6 +478,9 @@ function stepGumiParticles(state: GameState): void {
     seenGumiEffectIds.add(e.id);
     if (e.kind === 'spatialSlashBurst') {
       emitGumiSpatialCut(e.x, e.y - e.z, 0.4, true);
+    } else if (e.kind === 'spatialOctagonField') {
+      emitGumiSpatialCut(e.x, e.y - e.z, 0.75, true);
+      triggerGumiFlash(0.14, '#E0F2FE');
     } else if (e.kind === 'spatialDomainBurst') {
       emitGumiDomainBurst(e.x, e.y - e.z);
       triggerGumiFlash(0.26, '#C4B5FD');
@@ -3949,6 +3952,67 @@ function drawForegroundEffect(
     ctx.moveTo(r * 0.55, -r * 0.65);
     ctx.lineTo(-r * 0.55, r * 0.65);
     ctx.stroke();
+  } else if (e.kind === 'spatialOctagonField') {
+    // 技能 1：自身 10 米内八边形空间斩结界轮廓（暗紫空间暗化 + 极细冰蓝/纯白八边形边框与顶点菱星）
+    ctx.translate(e.x, e.y - e.z);
+    const p = 1 - ratio;
+    const scale = p < 0.15 ? 0.72 + (p / 0.15) * 0.28 : 1;
+    const rx = 265 * scale;
+    const ry = 175 * scale;
+
+    const traceOctagon = (sx: number, sy: number) => {
+      ctx.beginPath();
+      for (let v = 0; v < 8; v++) {
+        const a = (v / 8) * Math.PI * 2 + Math.PI / 8;
+        const vx = Math.cos(a) * sx;
+        const vy = Math.sin(a) * sy;
+        if (v === 0) ctx.moveTo(vx, vy);
+        else ctx.lineTo(vx, vy);
+      }
+      ctx.closePath();
+    };
+
+    // 暗紫空间切面底色
+    ctx.fillStyle = '#09061B';
+    ctx.globalAlpha = 0.24 * ratio;
+    traceOctagon(rx, ry);
+    ctx.fill();
+
+    // 内层空间紫细框
+    ctx.strokeStyle = '#A78BFA';
+    ctx.globalAlpha = 0.7 * ratio;
+    ctx.lineWidth = 1.6;
+    traceOctagon(rx * 0.94, ry * 0.94);
+    ctx.stroke();
+
+    // 外层冰蓝 + 纯白锋利八边形主边框
+    ctx.strokeStyle = '#7DD3FC';
+    ctx.globalAlpha = 0.88 * ratio;
+    ctx.lineWidth = 3.2 * ratio + 0.8;
+    traceOctagon(rx, ry);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.globalAlpha = ratio;
+    ctx.lineWidth = 1.5;
+    traceOctagon(rx, ry);
+    ctx.stroke();
+
+    // 八个顶点极细菱星锚点
+    ctx.fillStyle = '#FFFFFF';
+    for (let v = 0; v < 8; v++) {
+      const a = (v / 8) * Math.PI * 2 + Math.PI / 8;
+      const vx = Math.cos(a) * rx;
+      const vy = Math.sin(a) * ry;
+      const r = 3.8 * ratio + 1;
+      ctx.beginPath();
+      ctx.moveTo(vx, vy - r);
+      ctx.lineTo(vx + r, vy);
+      ctx.lineTo(vx, vy + r);
+      ctx.lineTo(vx - r, vy);
+      ctx.closePath();
+      ctx.fill();
+    }
   } else if (e.kind === 'spatialDomainBurst') {
     // 千系裂空 / 合围裂空展开：冷冽银白/冰蓝扩张结界环 + 6 道瞬闪极细空间丝线
     ctx.translate(e.x, e.y - e.z);
