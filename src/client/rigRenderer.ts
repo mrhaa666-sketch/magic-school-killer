@@ -2448,6 +2448,45 @@ export function drawComicMilkBottle(
   ctx.restore();
 }
 
+function drawHuihuikuBackHair(
+  ctx: CanvasRenderingContext2D,
+  pal: ReturnType<typeof getPalette>,
+  frame: number,
+): void {
+  const wave = Math.sin(frame * 0.11) * 3.2;
+
+  // 1. 底层栗棕微卷披肩长发（自然垂落至后背/腰际，带蓬松大波浪发尾）
+  ctx.fillStyle = pal.hairDark;
+  ctx.beginPath();
+  ctx.moveTo(-13, -30);
+  ctx.quadraticCurveTo(-26 + wave * 0.8, -6, -24 + wave * 1.25, 22);
+  ctx.quadraticCurveTo(-22 + wave * 1.4, 38, -12 + wave * 1.1, 41);
+  ctx.quadraticCurveTo(-4 + wave * 0.85, 45, 3 + wave * 0.65, 34);
+  ctx.quadraticCurveTo(9 + wave * 0.45, 16, 4, -14);
+  ctx.closePath();
+  ctx.fill();
+
+  // 2. 中层栗棕柔顺主发束（层次微卷轮廓）
+  ctx.fillStyle = pal.hair;
+  ctx.beginPath();
+  ctx.moveTo(-10, -32);
+  ctx.quadraticCurveTo(-21 + wave * 0.7, -6, -19 + wave * 1.05, 20);
+  ctx.quadraticCurveTo(-16 + wave * 1.15, 34, -7 + wave * 0.85, 35);
+  ctx.quadraticCurveTo(1 + wave * 0.55, 31, 4 + wave * 0.3, 12);
+  ctx.quadraticCurveTo(4, -6, 1, -18);
+  ctx.closePath();
+  ctx.fill();
+
+  // 3. 暖栗光泽高光弧线
+  ctx.strokeStyle = pal.hairHi;
+  ctx.lineWidth = 2.0;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-14, -10);
+  ctx.quadraticCurveTo(-16 + wave * 0.55, 6, -12 + wave * 0.85, 22);
+  ctx.stroke();
+}
+
 function drawTianxiBackHair(
   ctx: CanvasRenderingContext2D,
   pal: ReturnType<typeof getPalette>,
@@ -2885,8 +2924,37 @@ function drawAnimeHead(
     }
   }
 
-  // 绘绘骷专属：栗棕微卷中短发左侧金边深色发夹 + 琥珀金水滴耳坠
+  // 绘绘骷专属：栗棕微卷披肩前发束 + 左侧金边深色发夹 + 琥珀金水滴耳坠
   if (pal.isHuihuiku) {
+    const lockSway = Math.sin(frame * 0.11) * 1.4;
+    // 两侧垂落过肩的栗棕微卷鬓发/长发束（让长发在正面与侧面都一眼可见）
+    ctx.fillStyle = pal.hairDark;
+    ctx.beginPath();
+    ctx.moveTo(-13, -18);
+    ctx.quadraticCurveTo(-18 + lockSway * 0.8, -2, -14 + lockSway, 16);
+    ctx.quadraticCurveTo(-9 + lockSway * 0.7, 20, -6 + lockSway * 0.4, 11);
+    ctx.quadraticCurveTo(-7, -2, -8, -15);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = pal.hair;
+    ctx.beginPath();
+    ctx.moveTo(-11, -20);
+    ctx.quadraticCurveTo(-16 + lockSway * 0.7, -4, -12 + lockSway * 0.9, 13);
+    ctx.quadraticCurveTo(-7 + lockSway * 0.5, 16, -5 + lockSway * 0.3, 7);
+    ctx.closePath();
+    ctx.fill();
+
+    // 右颊前垂落的一缕细长微卷发丝
+    ctx.fillStyle = pal.hair;
+    ctx.beginPath();
+    ctx.moveTo(9, -18);
+    ctx.quadraticCurveTo(13 + lockSway * 0.4, -5, 9.5 + lockSway * 0.6, 10);
+    ctx.quadraticCurveTo(6.5 + lockSway * 0.4, 12, 6, 3);
+    ctx.quadraticCurveTo(7.5, -6, 6.5, -16);
+    ctx.closePath();
+    ctx.fill();
+
     // 左侧双杠金边深炭发夹（还原立绘）
     ctx.save();
     ctx.translate(-3.5, -28.5);
@@ -6236,6 +6304,12 @@ export function drawProceduralFighter(
     ctx.translate(0, -45);
     ctx.rotate(pose.headTilt * 0.55);
     drawTianxiBackHair(ctx, pal, frame);
+    ctx.restore();
+  } else if (pal.isHuihuiku) {
+    ctx.save();
+    ctx.translate(0, -45);
+    ctx.rotate(pose.headTilt * 0.55);
+    drawHuihuikuBackHair(ctx, pal, frame);
     ctx.restore();
   }
   let miyaCloakFlare = 0;

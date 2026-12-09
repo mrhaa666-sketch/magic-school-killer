@@ -2926,7 +2926,7 @@ function resolveCombatHits(state: GameState): void {
       if (s.fireCooldown <= 0) {
         const count = s.fireCount ?? 0;
         s.fireCount = count + 1;
-        // 交替 5/6 帧发射 => 约 11 片/秒，画面壮观且稳保 60FPS
+        // 交替 2/3 帧发射 => 约 24 片/秒（翻倍弹幕密度），并带柔和半追踪
         s.fireCooldown = count % 2 === 0 ? s.fireInterval : s.fireInterval + 1;
 
         let activeTreeLeaves = 0;
@@ -2934,24 +2934,24 @@ function resolveCombatHits(state: GameState): void {
           const proj = state.projectiles[k];
           if (proj.owner === s.owner && proj.visual === 'tree_leaf') activeTreeLeaves++;
         }
-        if (activeTreeLeaves < (s.maxActiveLeaves ?? 36)) {
+        if (activeTreeLeaves < (s.maxActiveLeaves ?? 72)) {
           const enemy = state.fighters[s.owner === 0 ? 1 : 0];
           const seed = (state.frame * 2654435761 + s.id * 97 + count * 374761393) >>> 0;
           const r1 = (seed % 1000) / 1000;
           const r2 = ((seed >>> 10) % 1000) / 1000;
           const r3 = ((seed >>> 20) % 1000) / 1000;
 
-          // 每第 3 片略微偏向对手所在区域增加压迫感，其余完全全图 360° 随机扩散
+          // 每第 2 片略偏向对手所在扇区，其余全图随机扩散，并全员赋予柔和半追踪转向
           let angle = r1 * Math.PI * 2;
-          if (count % 3 === 0 && enemy.state !== 'ko') {
+          if (count % 2 === 0 && enemy.state !== 'ko') {
             const toEnemy = Math.atan2((enemy.y - s.y) / 0.56, enemy.x - s.x);
-            angle = toEnemy + (r1 - 0.5) * 0.95;
+            angle = toEnemy + (r1 - 0.5) * 1.1;
           }
-          const spdMin = s.leafSpeedMin ?? 10.5;
-          const spdMax = s.leafSpeedMax ?? 15.5;
+          const spdMin = s.leafSpeedMin ?? 11.2;
+          const spdMax = s.leafSpeedMax ?? 16.2;
           const spd = spdMin + (spdMax - spdMin) * r2;
           const spawnZ = 92 + r3 * 118;
-          const spawnOffX = Math.cos(angle) * (24 + r2 * 38);
+          const spawnOffX = Math.cos(angle) * (24 + r2 * 40);
           const spawnOffY = Math.sin(angle) * 18;
           const isGoldLeaf = count % 4 === 0;
           state.projectiles.push({
@@ -2976,6 +2976,7 @@ function resolveCombatHits(state: GameState): void {
             noStun: true,
             visual: 'tree_leaf',
             damageOverride: s.damage,
+            homingStrength: 0.042,
           });
         }
       }
@@ -3121,6 +3122,30 @@ function resolveCombatHits(state: GameState): void {
         p.facing = p.vx >= 0 ? 1 : -1;
       }
     } else if (!isFirstFrame) {
+      // 半追踪飞行道具（如绘绘骷 3 技万叶古树飞叶）：前中段柔和转向目标，末段自然滑行，仍可瞬步/走位闪避
+      if (p.homingStrength && p.life > 14 && defender.state !== 'ko') {
+        const dx = defender.x - p.x;
+        const dy = defender.y - p.y;
+        const dz = defender.z + 52 - p.z;
+        const dist2D = Math.hypot(dx, dy);
+        if (dist2D > 18) {
+          const spd = Math.hypot(p.vx, p.vy ?? 0) || 12;
+          const desiredVx = (dx / dist2D) * spd;
+          const desiredVy = (dy / dist2D) * spd * 0.62;
+          const h = p.homingStrength;
+          p.vx += (desiredVx - p.vx) * h;
+          p.vy = (p.vy ?? 0) + (desiredVy - (p.vy ?? 0)) * h;
+          const newSpd = Math.hypot(p.vx, p.vy) || 1;
+          const scale = spd / newSpd;
+          p.vx *= scale;
+          p.vy *= scale;
+          p.facing = p.vx >= 0 ? 1 : -1;
+        }
+        if (p.vz !== undefined) {
+          p.vz += clamp(dz * 0.015, -0.35, 0.25);
+          p.vz = clamp(p.vz, -3.2, 2.2);
+        }
+      }
       p.x += p.vx;
       if (p.vy) p.y += p.vy;
       if (p.vz) {

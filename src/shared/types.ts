@@ -498,6 +498,8 @@ export interface Projectile {
     speedMax: number;
     lifeFrames: number;
   };
+  /** 半追踪转向强度（如绘绘骷 3 技万叶古树飞叶：飞行中柔和偏向目标，但仍可瞬步/走位躲避） */
+  homingStrength?: number;
 }
 
 export interface WarningZone {

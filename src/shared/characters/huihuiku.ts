@@ -23,7 +23,7 @@ const HUIHUIKU_MOVES: Partial<Record<SkillId, SkillMove>> = {
     dashStart: 3,
     dashEnd: 9,
     dashSpeedX: 5.2,
-    damage: 44,
+    damage: 34,
     knockbackX: 6.2,
     launchZ: 7.5,
     hitstun: 19,
@@ -37,7 +37,7 @@ const HUIHUIKU_MOVES: Partial<Record<SkillId, SkillMove>> = {
     shake: 4,
   },
 
-  // 1A 木臂突刺：伤 44 · 中等近中程 · 18 帧 · 回能 0
+  // 1A 木臂突刺：伤 32 · 中等近中程 · 18 帧 · 回能 0
   atk1: {
     id: 'atk1',
     name: '一段·木臂突刺',
@@ -54,7 +54,7 @@ const HUIHUIKU_MOVES: Partial<Record<SkillId, SkillMove>> = {
     dashStart: 3,
     dashEnd: 8,
     dashSpeedX: 3.6,
-    damage: 44,
+    damage: 32,
     knockbackX: 4.4,
     launchZ: 0,
     hitstun: 19,
@@ -68,7 +68,7 @@ const HUIHUIKU_MOVES: Partial<Record<SkillId, SkillMove>> = {
     shake: 3,
   },
 
-  // 2A 藤鞭抽击：伤 30 · 低伤长距 · 17 帧 · 回能 0.6
+  // 2A 藤鞭抽击：伤 22 · 低伤长距 · 17 帧 · 回能 0.6
   atk2: {
     id: 'atk2',
     name: '二段·藤鞭抽击',
@@ -85,7 +85,7 @@ const HUIHUIKU_MOVES: Partial<Record<SkillId, SkillMove>> = {
     dashStart: 3,
     dashEnd: 7,
     dashSpeedX: 2.6,
-    damage: 30,
+    damage: 22,
     knockbackX: 4.8,
     launchZ: 0,
     hitstun: 18,
@@ -99,7 +99,7 @@ const HUIHUIKU_MOVES: Partial<Record<SkillId, SkillMove>> = {
     shake: 2.5,
   },
 
-  // 3A 木剑上挑：伤 48 · 中等+击退微浮空 · 21 帧 · 回能 0.7（完挡反击起手段）
+  // 3A 木剑上挑：伤 36 · 中等+击退微浮空 · 21 帧 · 回能 0.7（完挡反击起手段）
   atk3: {
     id: 'atk3',
     name: '三段·木剑上挑',
@@ -116,7 +116,7 @@ const HUIHUIKU_MOVES: Partial<Record<SkillId, SkillMove>> = {
     dashStart: 4,
     dashEnd: 9,
     dashSpeedX: 4.6,
-    damage: 48,
+    damage: 36,
     knockbackX: 8.2,
     launchZ: 9.2,
     hitstun: 23,
@@ -130,7 +130,7 @@ const HUIHUIKU_MOVES: Partial<Record<SkillId, SkillMove>> = {
     shake: 4.5,
   },
 
-  // 4A 落叶齐射：伤 18×3 (54) · 扇形大量落叶击退 · 24 帧 · 回能 1.8
+  // 4A 落叶齐射：伤 12×3 (36) · 扇形大量落叶击退 · 24 帧 · 回能 1.8
   atk4: {
     id: 'atk4',
     name: '四段·落叶齐射',
@@ -144,7 +144,7 @@ const HUIHUIKU_MOVES: Partial<Record<SkillId, SkillMove>> = {
     hitboxW: 0,
     hitboxH: 0,
     depthY: 44,
-    damage: 18,
+    damage: 12,
     knockbackX: 7.4,
     launchZ: 2.0,
     hitstun: 16,
@@ -158,14 +158,14 @@ const HUIHUIKU_MOVES: Partial<Record<SkillId, SkillMove>> = {
     shake: 3,
     leafVolleySpec: {
       frames: [6, 10, 14],
-      damage: 18,
+      damage: 12,
       knockbackX: 7.4,
       flatEnergyGain: 0.6,
       speedX: 13.8,
     },
   },
 
-  // 5A 落叶弹：伤 55 · 中等远程旋涡落叶弹 · 26 帧 · 回能 1.2
+  // 5A 落叶弹：伤 40 · 中等远程旋涡落叶弹 · 26 帧 · 回能 1.2
   atk5: {
     id: 'atk5',
     name: '五段·落叶弹',
@@ -178,7 +178,7 @@ const HUIHUIKU_MOVES: Partial<Record<SkillId, SkillMove>> = {
     hitboxW: 0,
     hitboxH: 0,
     depthY: 42,
-    damage: 55,
+    damage: 40,
     knockbackX: 9.5,
     launchZ: 6.5,
     hitstun: 24,
@@ -292,7 +292,7 @@ const HUIHUIKU_MOVES: Partial<Record<SkillId, SkillMove>> = {
     hitboxW: 0,
     hitboxH: 0,
     depthY: 50,
-    damage: 14,
+    damage: 10,
     knockbackX: 2.0,
     launchZ: 0,
     hitstun: 0,
@@ -310,11 +310,11 @@ const HUIHUIKU_MOVES: Partial<Record<SkillId, SkillMove>> = {
     ancientTreeSpec: {
       spawnFrame: 10,
       durationFrames: 6 * FPS,
-      fireIntervalFrames: 5, // ~11~12 片/秒，兼顾视觉壮观与 60FPS 流畅
-      leafDamage: 14,
-      leafSpeedMin: 10.5,
-      leafSpeedMax: 15.5,
-      maxActiveLeaves: 36,
+      fireIntervalFrames: 2, // 交替 2/3 帧 => ~24 片/秒（原 ~11 片/秒翻倍）
+      leafDamage: 10,
+      leafSpeedMin: 11.2,
+      leafSpeedMax: 16.2,
+      maxActiveLeaves: 72,
     },
   },
 };
