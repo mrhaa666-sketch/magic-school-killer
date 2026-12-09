@@ -30,14 +30,14 @@ const GUMI_MOVES: Partial<Record<SkillId, SkillMove>> = {
     hitstop: 5,
     protectionGain: 7,
     energyGainMultiplier: 0,
-    flatEnergyGain: 0.6,
+    flatEnergyGain: 0.9,
     energyCost: 0,
     cooldownFrames: 0,
     canHitGround: true,
     shake: 4.5,
   },
 
-  // 1A 重剑上劈：伤 30 · 低伤+击退 · 19 帧 · 回能 0
+  // 1A 重剑上劈：伤 30 · 低伤+小击退 · 19 帧 · 回能 0.5
   atk1: {
     id: 'atk1',
     name: '一段·重剑上劈',
@@ -55,20 +55,20 @@ const GUMI_MOVES: Partial<Record<SkillId, SkillMove>> = {
     dashEnd: 9,
     dashSpeedX: 4.2,
     damage: 30,
-    knockbackX: 7.2,
+    knockbackX: 4.6,
     launchZ: 0,
     hitstun: 17,
     hitstop: 4,
     protectionGain: 6,
     energyGainMultiplier: 0,
-    flatEnergyGain: 0,
+    flatEnergyGain: 0.5,
     energyCost: 0,
     cooldownFrames: 0,
     canHitGround: false,
     shake: 3,
   },
 
-  // 2A 重剑下劈：伤 46 · 中等+击退 · 22 帧 · 回能 0
+  // 2A 重剑下劈：伤 46 · 中等+击退+霸体抗打断 · 22 帧 · 回能 0.7
   atk2: {
     id: 'atk2',
     name: '二段·重剑下劈',
@@ -86,20 +86,21 @@ const GUMI_MOVES: Partial<Record<SkillId, SkillMove>> = {
     dashEnd: 10,
     dashSpeedX: 4.8,
     damage: 46,
-    knockbackX: 8.6,
+    knockbackX: 5.4,
     launchZ: 0,
     hitstun: 19,
     hitstop: 5,
     protectionGain: 8,
     energyGainMultiplier: 0,
-    flatEnergyGain: 0,
+    flatEnergyGain: 0.7,
     energyCost: 0,
     cooldownFrames: 0,
     canHitGround: true,
+    superArmor: true,
     shake: 4.5,
   },
 
-  // 3A 横扫空间斩：横扫 28 + 水平空间斩 22（全中 50）· 24 帧 · 回能 0.8
+  // 3A 横扫空间斩：横扫 28 + 水平空间斩 22（全中 50）· 霸体抗打断 · 24 帧 · 回能 1.2 (0.7+0.5)
   atk3: {
     id: 'atk3',
     name: '三段·横扫空间斩',
@@ -117,16 +118,17 @@ const GUMI_MOVES: Partial<Record<SkillId, SkillMove>> = {
     dashEnd: 10,
     dashSpeedX: 5.2,
     damage: 28,
-    knockbackX: 6.2,
+    knockbackX: 5.8,
     launchZ: 0,
     hitstun: 18,
     hitstop: 4,
     protectionGain: 7,
     energyGainMultiplier: 0,
-    flatEnergyGain: 0.45,
+    flatEnergyGain: 0.7,
     energyCost: 0,
     cooldownFrames: 0,
     canHitGround: true,
+    superArmor: true,
     shake: 4,
     projectileDamageOverride: 22,
     projectile: {
@@ -164,7 +166,7 @@ const GUMI_MOVES: Partial<Record<SkillId, SkillMove>> = {
     hitstop: 3,
     protectionGain: 5,
     energyGainMultiplier: 0,
-    flatEnergyGain: 0.7,
+    flatEnergyGain: 0.8,
     energyCost: 0,
     cooldownFrames: 0,
     canHitGround: true,
@@ -175,11 +177,11 @@ const GUMI_MOVES: Partial<Record<SkillId, SkillMove>> = {
       offsetZ: 66,
       length: 196,
       damage: 26,
-      flatEnergyGain: 0.7,
+      flatEnergyGain: 0.8,
     },
   },
 
-  // 5A 下砸·三道空间斩：砸地 35 + 三道前飞空间斩各 18（同目标封顶 71）· 30 帧 · 回能 2.0
+  // 5A 下砸·三道空间斩：砸地 35 + 三道前飞空间斩各 18（同目标封顶 71）· 霸体抗打断 · 30 帧 · 回能 2.0
   atk5: {
     id: 'atk5',
     name: '五段·三道裂空斩',
@@ -206,6 +208,7 @@ const GUMI_MOVES: Partial<Record<SkillId, SkillMove>> = {
     energyCost: 0,
     cooldownFrames: 0,
     canHitGround: true,
+    superArmor: true,
     shake: 6,
     spatialFanSpec: {
       spawnFrame: 12,
@@ -281,6 +284,7 @@ const GUMI_MOVES: Partial<Record<SkillId, SkillMove>> = {
     energyCost: 3,
     cooldownFrames: Math.round(4.5 * FPS),
     canHitGround: true,
+    superArmor: true,
     shake: 3,
     spatialRapidSpec: {
       frames: [5, 9, 13, 17, 21],

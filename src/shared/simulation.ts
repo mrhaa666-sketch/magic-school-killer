@@ -3572,7 +3572,7 @@ function resolveCombatHits(state: GameState): void {
                 damage: effectiveDmg,
                 flatEnergyGain:
                   p.visual === 'spatial_slash' && p.skillId === 'atk3'
-                    ? 0.35
+                    ? 0.5
                     : p.visual === 'spatial_slash' && p.skillId === 'atk5'
                       ? 0.5
                       : baseMove.flatEnergyGain,
