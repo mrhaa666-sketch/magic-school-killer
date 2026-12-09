@@ -330,6 +330,48 @@ export interface SkillMove {
     leafSpeedMax: number;
     maxActiveLeaves: number;
   };
+  // 晓月鴣糸专属声明式扩展：4A X形双空间斩 / 5A 三道前飞空间斩 / 1技八方裂斩 / 2技五连空间斩 / 3技合围裂空
+  spatialXSlashSpec?: {
+    spawnFrames: [number, number];
+    offsetX: number;
+    offsetZ: number;
+    length: number;
+    damage: number;
+    flatEnergyGain: number;
+  };
+  spatialFanSpec?: {
+    spawnFrame: number;
+    angles: number[];
+    damage: number;
+    capDamage: number;
+    speed: number;
+    lifeFrames: number;
+    slashLength: number;
+    flatEnergyGain: number;
+  };
+  spatialOctaSpec?: {
+    spawnFrame: number;
+    count: number;
+    length: number;
+    warningFrames: number;
+    damage: number;
+    capDamage: number;
+  };
+  spatialRapidSpec?: {
+    frames: number[];
+    angles: number[];
+    damage: number;
+    speed: number;
+    lifeFrames: number;
+    slashLength: number;
+  };
+  spatialConvergeSpec?: {
+    triggerFrame: number;
+    durationFrames: number;
+    intervalFrames: number;
+    warningFrames: number;
+    damage: number;
+  };
 }
 
 export interface DualGuardSpec {
@@ -342,7 +384,7 @@ export interface DualGuardSpec {
 
 export interface DomainSpec {
   name: string;
-  kind?: 'cat_claw' | 'star_nebula';
+  kind?: 'cat_claw' | 'star_nebula' | 'spatial_rift';
   energyCost: number;
   durationFrames: number;
   weakenedDurationFrames: number;
@@ -354,6 +396,7 @@ export interface DomainSpec {
   clawRadiusY: number;
   maxBasicComboWhenWeakened: number;
   pentagramStarDamage?: number;
+  spatialHitCooldownFrames?: number;
 }
 
 export interface CharacterConfig {
@@ -394,7 +437,7 @@ export interface CharacterConfig {
   // 独立领域技配置（如泷泽辰「领域·猫野大行军」）
   domainSkill?: DomainSpec;
   // 视觉主题标识（用于渲染角色专属外观与技能特效）
-  visualStyle?: 'default' | 'beisheng' | 'tianxi' | 'chen' | 'miya' | 'maomao' | 'huihuiku';
+  visualStyle?: 'default' | 'beisheng' | 'tianxi' | 'chen' | 'miya' | 'maomao' | 'huihuiku' | 'gumi';
   skillNames: {
     skill1: string;
     skill2: string;
@@ -440,7 +483,8 @@ export type ProjectileVisual =
   | 'star_pentagram'
   | 'leaf_fan'
   | 'leaf_orb'
-  | 'tree_leaf';
+  | 'tree_leaf'
+  | 'spatial_slash';
 
 export interface Projectile {
   id: number;
@@ -500,6 +544,39 @@ export interface Projectile {
   };
   /** 半追踪转向强度（如绘绘骷 3 技万叶古树飞叶：飞行中柔和偏向目标，但仍可瞬步/走位躲避） */
   homingStrength?: number;
+  /** 空间斩专属：斩线倾角（弧度）、斩线长度、同批次封顶伤害 */
+  slashAngle?: number;
+  slashLength?: number;
+  batchId?: number;
+  batchCapDamage?: number;
+}
+
+export interface SpatialSlashLine {
+  id: number;
+  owner: PlayerId;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  /** 2.5D 纵深中心与容错（领域/合围设为极大值表示全屏纵深） */
+  groundY: number;
+  depthY: number;
+  warningFrames: number;
+  maxWarningFrames: number;
+  life: number;
+  maxLife: number;
+  damage: number;
+  noStun?: boolean;
+  hitstun?: number;
+  knockbackX?: number;
+  launchZ?: number;
+  protectionGain?: number;
+  flatEnergyGain?: number;
+  hitCooldownFrames?: number;
+  hitDone: boolean;
+  source: 'atk4_x' | 'skill1_octa' | 'skill3_converge' | 'domain_rift';
+  batchId?: number;
+  batchCapDamage?: number;
 }
 
 export interface WarningZone {
@@ -554,6 +631,8 @@ export type EffectKind =
   | 'vineArmorBreak'
   | 'healPulse'
   | 'ancientTreeRise'
+  | 'spatialSlashBurst'
+  | 'spatialDomainBurst'
   | 'floatingText';
 
 export interface EffectEvent {
@@ -630,6 +709,12 @@ export interface Fighter {
   // 绘绘骷 2 技引导治疗专属：1 层树藤护甲与已完成跳数
   vineArmorStacks: number;
   healChannelTicksDone: number;
+  // 晓月鴣糸专属：3 技合围裂空状态 & 同批次空间斩封顶伤害追踪
+  gumiConvergeFrames: number;
+  gumiConvergeMaxFrames: number;
+  gumiConvergeTick: number;
+  lastSpatialBatchId: number;
+  lastSpatialBatchDmg: number;
 
   // 招式辅助状态（二段命中、抓投目标、普攻段间冷却与双格挡反馈）
   secondHitDone: boolean;
@@ -713,6 +798,7 @@ export interface GameState {
   projectiles: Projectile[];
   summons: SummonEntity[];
   warningZones: WarningZone[];
+  spatialSlashes: SpatialSlashLine[];
   effects: EffectEvent[];
   nextEntityId: number;
   winner: PlayerId | 'draw' | null;

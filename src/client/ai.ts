@@ -110,6 +110,38 @@ function getMoveEffectiveRange(move: SkillMove): {
       requiresFacing: false,
     };
   }
+  if (move.spatialXSlashSpec) {
+    return {
+      minX: 40,
+      maxX: move.spatialXSlashSpec.offsetX + 100,
+      maxY: 56,
+      requiresFacing: true,
+    };
+  }
+  if (move.spatialOctaSpec) {
+    return {
+      minX: 0,
+      maxX: move.spatialOctaSpec.length - 15,
+      maxY: 90,
+      requiresFacing: false,
+    };
+  }
+  if (move.spatialRapidSpec) {
+    return {
+      minX: 40,
+      maxX: 540,
+      maxY: 48,
+      requiresFacing: true,
+    };
+  }
+  if (move.spatialConvergeSpec) {
+    return {
+      minX: 0,
+      maxX: 1150,
+      maxY: 260,
+      requiresFacing: false,
+    };
+  }
   if (move.summonSpec) {
     return {
       minX: 80,

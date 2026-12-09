@@ -1,5 +1,6 @@
 import { BEISHENG_CHARACTER } from './characters/beisheng';
 import { CHEN_CHARACTER } from './characters/chen';
+import { GUMI_CHARACTER } from './characters/gumi';
 import { HUIHUIKU_CHARACTER } from './characters/huihuiku';
 import { MAOMAO_CHARACTER } from './characters/maomao';
 import { MIYA_CHARACTER } from './characters/miya';
@@ -22,6 +23,7 @@ export type CharacterPresetId =
   | 'miya'
   | 'maomao'
   | 'huihuiku'
+  | 'gumi'
   | 'saku'
   | 'rin';
 
@@ -37,6 +39,7 @@ export const CHARACTER_PRESETS: Record<CharacterPresetId, CharacterConfig> = {
   miya: MIYA_CHARACTER,
   maomao: MAOMAO_CHARACTER,
   huihuiku: HUIHUIKU_CHARACTER,
+  gumi: GUMI_CHARACTER,
   saku: {
     id: 'saku',
     name: '天宫 朔',
@@ -122,6 +125,7 @@ export const CHARACTER_LIST: CharacterConfig[] = [
   CHARACTER_PRESETS.miya,
   CHARACTER_PRESETS.maomao,
   CHARACTER_PRESETS.huihuiku,
+  CHARACTER_PRESETS.gumi,
   CHARACTER_PRESETS.saku,
   CHARACTER_PRESETS.rin,
 ];

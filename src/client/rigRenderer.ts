@@ -45,6 +45,13 @@ interface RigPose {
   pistolVisible?: boolean;
   pistolAngleOffset?: number;
 
+  // 晓月 鴣糸的银黑冰蓝重剑（常态单手拖行，释放空间斩时可顿插地面）
+  greatswordVisible?: boolean;
+  greatswordAngleOffset?: number;
+  greatswordGrounded?: boolean;
+  greatswordGroundX?: number;
+  greatswordGroundY?: number;
+
   // 表情
   expression: 'calm' | 'focused' | 'hurt' | 'happy';
 }
@@ -95,6 +102,7 @@ function getPalette(f: Fighter) {
       isMaomao: false,
       maomaoDomain: false,
       isHuihuiku: false,
+      isGumi: false,
     };
   }
   if (f.config.visualStyle === 'maomao') {
@@ -125,6 +133,7 @@ function getPalette(f: Fighter) {
       isMaomao: true,
       maomaoDomain: domainOn,
       isHuihuiku: false,
+      isGumi: false,
     };
   }
   if (f.config.visualStyle === 'huihuiku') {
@@ -154,6 +163,38 @@ function getPalette(f: Fighter) {
       isMaomao: false,
       maomaoDomain: false,
       isHuihuiku: true,
+      isGumi: false,
+    };
+  }
+  if (f.config.visualStyle === 'gumi') {
+    const domainOn = f.domainFrames > 0;
+    return {
+      hair: '#E6E8F2', // 银白微卷中长发
+      hairDark: '#B5BACD',
+      hairHi: '#FFFFFF',
+      eye: '#8B74D6', // 冷淡紫罗兰瞳
+      skin: '#F9ECE9',
+      skinShade: '#E2CBC6',
+      blazer: '#E4E7F0', // 白色/银灰高领长款机能风衣
+      blazerDark: '#BCC2D4',
+      piping: domainOn ? '#A78BFA' : '#7DD3FC', // 冰蓝挑染与导能纹（领域态泛空间紫）
+      vest: '#262330', // 黑色系带束腰内搭
+      shirt: '#1E1B26',
+      tie: '#883344', // 酒红垂坠缎带
+      tieStripe: '#C4B5FD', // 兽耳淡紫内绒
+      pants: '#343040', // 深灰过膝丝袜
+      pantsDark: '#23202E',
+      skirt: '#3A3848', // 深灰百褶短裙
+      bow: '#262330', // 深灰肩带皮扣
+      shoe: '#E6E8F0', // 白黑系带短靴
+      isBeisheng: false,
+      isTianxi: false,
+      isChen: false,
+      isMiya: false,
+      isMaomao: false,
+      maomaoDomain: false,
+      isHuihuiku: false,
+      isGumi: true,
     };
   }
   if (f.config.visualStyle === 'chen') {
@@ -183,6 +224,7 @@ function getPalette(f: Fighter) {
       isMaomao: false,
       maomaoDomain: false,
       isHuihuiku: false,
+      isGumi: false,
     };
   }
   if (f.config.visualStyle === 'tianxi') {
@@ -212,6 +254,7 @@ function getPalette(f: Fighter) {
       isMaomao: false,
       maomaoDomain: false,
       isHuihuiku: false,
+      isGumi: false,
     };
   }
   if (f.config.visualStyle === 'beisheng') {
@@ -241,6 +284,7 @@ function getPalette(f: Fighter) {
       isMaomao: false,
       maomaoDomain: false,
       isHuihuiku: false,
+      isGumi: false,
     };
   }
   return {
@@ -269,6 +313,7 @@ function getPalette(f: Fighter) {
     isMaomao: false,
     maomaoDomain: false,
     isHuihuiku: false,
+    isGumi: false,
   };
 }
 
@@ -819,6 +864,162 @@ function enhanceHuihuikuPose(p: RigPose, f: Fighter, state: GameState): RigPose 
   return q;
 }
 
+/** 晓月 鴣糸专属动作张力后处理：单手拖重剑的沉重惯性 + 左手冷峻宿傩式空间斩反差演出 */
+function enhanceGumiPose(p: RigPose, f: Fighter, state: GameState): RigPose {
+  const gf = state.frame;
+  const sf = f.stateFrame;
+  const q: RigPose = { ...p };
+  q.bottleVisible = false;
+  q.greatswordVisible = true;
+  q.greatswordGrounded = false;
+  q.greatswordAngleOffset = 0.62;
+
+  if (f.state === 'attack' && f.currentSkill) {
+    const sk = f.currentSkill;
+    if (sk === 'atk1') {
+      // 1A 重剑上劈：先沉肩低拉蓄力，再自下而上沉重撩劈
+      const wind = Math.min(1, sf / 6);
+      const swing = easeOutCubic(Math.max(0, (sf - 5) / 8));
+      q.bodyLean = sf < 6 ? lerp(0.14, 0.28, wind) : lerp(0.28, -0.22, swing);
+      q.rootY = sf < 6 ? lerp(2, 8, wind) : lerp(8, -4, swing);
+      q.frontShoulder = (sf < 6 ? lerp(-42, -62, wind) : lerp(-62, 118, swing)) * DEG;
+      q.frontElbow = (sf < 6 ? 12 : lerp(12, 24, swing)) * DEG;
+      q.backShoulder = (sf < 6 ? 18 : -38) * DEG;
+      q.greatswordAngleOffset = sf < 6 ? 0.92 : lerp(0.92, -0.35, swing);
+      q.expression = 'focused';
+    } else if (sk === 'atk2') {
+      // 2A 重剑下劈：顺势高举过顶，再重重劈落砸地
+      const raise = Math.min(1, sf / 7);
+      const chop = easeOutCubic(Math.max(0, (sf - 6) / 7));
+      q.bodyLean = sf < 7 ? lerp(-0.18, -0.24, raise) : lerp(-0.24, 0.36, chop);
+      q.rootY = sf < 7 ? -4 : lerp(-4, 12, chop);
+      q.frontShoulder = (sf < 7 ? lerp(110, 148, raise) : lerp(148, 38, chop)) * DEG;
+      q.frontElbow = (sf < 7 ? 24 : 8) * DEG;
+      q.backShoulder = (sf < 7 ? -26 : -48) * DEG;
+      q.greatswordAngleOffset = sf < 7 ? -0.45 : lerp(-0.45, 0.32, chop);
+      q.expression = 'focused';
+    } else if (sk === 'atk3') {
+      // 3A 横扫空间斩：拧腰大弧度水平横扫，挥出水平空间斩
+      const sweep = easeOutCubic(Math.max(0, (sf - 6) / 8));
+      q.bodyLean = sf < 7 ? -0.14 : lerp(-0.14, 0.28, sweep);
+      q.rootY = 4;
+      q.frontShoulder = (sf < 7 ? -74 : lerp(-74, 86, sweep)) * DEG;
+      q.frontElbow = 12 * DEG;
+      q.backShoulder = (sf < 7 ? 42 : -52) * DEG;
+      q.greatswordAngleOffset = sf < 7 ? 0.52 : lerp(0.52, -0.12, sweep);
+      q.expression = 'focused';
+    } else if (sk === 'atk4') {
+      // 4A 左手·双空间斩 X：重剑顿插地面，空出左手冷峻前挥切出 X 形空间裂痕！
+      q.greatswordGrounded = true;
+      q.greatswordGroundX = -16;
+      q.greatswordGroundY = -2;
+      q.greatswordAngleOffset = -0.1;
+      const slash1 = easeOutCubic(Math.max(0, (sf - 4) / 5));
+      const slash2 = easeOutCubic(Math.max(0, (sf - 9) / 6));
+      q.bodyLean = 0.08;
+      q.rootY = 2;
+      q.frontShoulder = -18 * DEG;
+      q.frontElbow = 16 * DEG;
+      q.backShoulder =
+        sf < 9
+          ? lerp(32, 112, slash1) * DEG
+          : lerp(112, 46, slash2) * DEG;
+      q.backElbow = (sf < 9 ? 18 : 10) * DEG;
+      q.expression = 'calm';
+    } else if (sk === 'atk5') {
+      // 5A 下砸·三道空间斩：高举重剑轰然下砸，向前切出三道疾驰空间斩
+      const lift = Math.min(1, sf / 9);
+      const slam = easeOutCubic(Math.max(0, (sf - 9) / 6));
+      q.bodyLean = sf < 10 ? lerp(-0.1, -0.26, lift) : lerp(-0.26, 0.44, slam);
+      q.rootY = sf < 10 ? lerp(0, -8, lift) : lerp(-8, 15, slam);
+      q.frontShoulder = (sf < 10 ? lerp(80, 156, lift) : lerp(156, 48, slam)) * DEG;
+      q.frontElbow = (sf < 10 ? 28 : 6) * DEG;
+      q.backShoulder = (sf < 10 ? 124 : 36) * DEG;
+      q.backElbow = 14 * DEG;
+      q.greatswordAngleOffset = sf < 10 ? -0.5 : lerp(-0.5, 0.25, slam);
+      q.expression = 'focused';
+    } else if (sk === 'airAtk') {
+      // 空中·重剑裂劈
+      const slash = easeOutCubic(Math.max(0, (sf - 4) / 7));
+      q.bodyLean = lerp(-0.22, 0.3, slash);
+      q.frontShoulder = lerp(146, 26, slash) * DEG;
+      q.frontElbow = 12 * DEG;
+      q.greatswordAngleOffset = lerp(-0.4, 0.38, slash);
+      q.expression = 'focused';
+    } else if (sk === 'skill1') {
+      // 技能 1 八方裂斩：重剑顿插地面，左手冷峻轻抬收指，八方空间切裂
+      q.greatswordGrounded = true;
+      q.greatswordGroundX = -18;
+      q.greatswordGroundY = -2;
+      q.greatswordAngleOffset = -0.08;
+      const burst = easeOutCubic(Math.max(0, (sf - 6) / 6));
+      q.bodyLean = sf < 7 ? 0.08 : lerp(0.08, -0.1, burst);
+      q.rootY = sf < 7 ? 4 : -2;
+      q.frontShoulder = -22 * DEG;
+      q.frontElbow = 14 * DEG;
+      q.backShoulder = (sf < 7 ? 58 : lerp(58, 118, burst)) * DEG;
+      q.backElbow = (sf < 7 ? 42 : 12) * DEG;
+      q.expression = 'calm';
+    } else if (sk === 'skill2') {
+      // 技能 2 五连空间斩：重剑单手垂立身侧，左手高频冷峻五连挥斩
+      const flick = Math.sin(sf * 1.45);
+      q.bodyLean = 0.06;
+      q.frontShoulder = -24 * DEG;
+      q.frontElbow = 8 * DEG;
+      q.greatswordAngleOffset = 0.56;
+      q.backShoulder = (82 + flick * 34) * DEG;
+      q.backElbow = (18 + Math.abs(flick) * 16) * DEG;
+      q.expression = 'calm';
+    } else if (sk === 'skill3') {
+      // 技能 3 合围裂空：重剑插地，左手高抬虚握后骤然合拢引爆四面合围
+      q.greatswordGrounded = true;
+      q.greatswordGroundX = -20;
+      q.greatswordGroundY = -2;
+      q.greatswordAngleOffset = -0.06;
+      const clench = easeOutCubic(Math.max(0, (sf - 9) / 7));
+      q.bodyLean = sf < 10 ? -0.08 : lerp(-0.08, 0.14, clench);
+      q.rootY = sf < 10 ? -2 : 4;
+      q.frontShoulder = -20 * DEG;
+      q.frontElbow = 12 * DEG;
+      q.backShoulder = (sf < 10 ? 132 : lerp(132, 74, clench)) * DEG;
+      q.backElbow = (sf < 10 ? 16 : 56) * DEG;
+      q.expression = 'calm';
+    }
+  } else if (f.state === 'guard') {
+    // 格挡：重剑斜横身前稳固格挡
+    q.bodyLean = -0.06;
+    q.rootY = 6;
+    q.frontShoulder = 44 * DEG;
+    q.frontElbow = 72 * DEG;
+    q.backShoulder = 34 * DEG;
+    q.backElbow = 78 * DEG;
+    q.greatswordAngleOffset = -1.15;
+    q.expression = 'focused';
+  } else if (f.state === 'move' || f.dashFrames > 0) {
+    // 移动/瞬步：单手向后拖行重剑，重心前倾，剑尖贴地擦出火星！
+    const fast = f.dashFrames > 0;
+    q.bodyLean = fast ? 0.34 : 0.18;
+    q.frontShoulder = (fast ? -56 : -44) * DEG;
+    q.frontElbow = 6 * DEG;
+    q.backShoulder = (fast ? 34 : 20) * DEG;
+    q.backElbow = 26 * DEG;
+    q.greatswordAngleOffset = fast ? 1.02 : 0.86;
+  } else if (f.state === 'idle') {
+    // 待机：冷淡微倾，单手低垂拖着重剑，剑尖轻触地面
+    const sway = Math.sin(gf * 0.075);
+    q.rootY += Math.abs(sway) * 1.1;
+    q.bodyLean = 0.04 + sway * 0.015;
+    q.frontShoulder = -26 * DEG + sway * 2 * DEG;
+    q.frontElbow = 8 * DEG;
+    q.backShoulder = 10 * DEG - sway * 2 * DEG;
+    q.backElbow = 18 * DEG;
+    q.greatswordAngleOffset = 0.68;
+    q.expression = 'calm';
+  }
+
+  return q;
+}
+
 function computePose(f: Fighter, state: GameState): RigPose {
   const raw = computePoseRaw(f, state);
   if (f.config.visualStyle === 'beisheng') return enhanceBeishengPose(raw, f, state);
@@ -827,6 +1028,7 @@ function computePose(f: Fighter, state: GameState): RigPose {
   if (f.config.visualStyle === 'miya') return enhanceMiyaPose(raw, f, state);
   if (f.config.visualStyle === 'maomao') return enhanceMaomaoPose(raw, f, state);
   if (f.config.visualStyle === 'huihuiku') return enhanceHuihuikuPose(raw, f, state);
+  if (f.config.visualStyle === 'gumi') return enhanceGumiPose(raw, f, state);
   return raw;
 }
 
@@ -2448,6 +2650,45 @@ export function drawComicMilkBottle(
   ctx.restore();
 }
 
+function drawGumiBackHair(
+  ctx: CanvasRenderingContext2D,
+  pal: ReturnType<typeof getPalette>,
+  frame: number,
+): void {
+  const wave = Math.sin(frame * 0.1) * 2.8;
+  // 1. 底层冰蓝内挑染微卷发尾（还原立绘内层冰蓝挑染）
+  ctx.fillStyle = '#7DD3FC';
+  ctx.beginPath();
+  ctx.moveTo(-12, -22);
+  ctx.quadraticCurveTo(-24 + wave * 0.9, 2, -20 + wave * 1.25, 22);
+  ctx.quadraticCurveTo(-13 + wave * 1.1, 31, -4 + wave * 0.8, 25);
+  ctx.quadraticCurveTo(6 + wave * 0.5, 29, 12 + wave * 0.4, 17);
+  ctx.quadraticCurveTo(10, -2, 6, -18);
+  ctx.closePath();
+  ctx.fill();
+
+  // 2. 主层银白及肩微卷中长发
+  ctx.fillStyle = pal.hairDark;
+  ctx.beginPath();
+  ctx.moveTo(-14, -28);
+  ctx.quadraticCurveTo(-25 + wave * 0.8, -6, -21 + wave * 1.15, 16);
+  ctx.quadraticCurveTo(-15 + wave * 1.0, 24, -7 + wave * 0.7, 19);
+  ctx.quadraticCurveTo(2 + wave * 0.5, 23, 8 + wave * 0.35, 12);
+  ctx.quadraticCurveTo(9, -6, 5, -24);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = pal.hair;
+  ctx.beginPath();
+  ctx.moveTo(-11, -30);
+  ctx.quadraticCurveTo(-20 + wave * 0.65, -8, -17 + wave * 0.95, 13);
+  ctx.quadraticCurveTo(-10 + wave * 0.8, 19, -3 + wave * 0.55, 14);
+  ctx.quadraticCurveTo(4 + wave * 0.4, 17, 7, 8);
+  ctx.quadraticCurveTo(7, -8, 4, -26);
+  ctx.closePath();
+  ctx.fill();
+}
+
 function drawHuihuikuBackHair(
   ctx: CanvasRenderingContext2D,
   pal: ReturnType<typeof getPalette>,
@@ -2987,6 +3228,87 @@ function drawAnimeHead(
     ctx.arc(-5.3 + dropSway * 0.6, -8.0, 0.75, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  // 晓月 鴣糸专属：银白淡紫内耳兽耳 + 额前冰蓝挑染 + 银白微卷鬓发 + 白色高领菱形颈环
+  if (pal.isGumi) {
+    const lockSway = Math.sin(frame * 0.1) * 1.3;
+
+    // 1. 银白狼/猫兽耳（淡紫内耳绒毛）
+    for (const [ex, ey, tilt] of [
+      [-8.5, -31.5, -0.34],
+      [6.5, -31.5, 0.3],
+    ]) {
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(tilt);
+      ctx.fillStyle = pal.hair;
+      ctx.strokeStyle = pal.hairDark;
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(-6, 4);
+      ctx.quadraticCurveTo(-5, -8, 0, -13);
+      ctx.quadraticCurveTo(5, -7, 6, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // 淡紫内耳绒毛
+      ctx.fillStyle = pal.tieStripe;
+      ctx.beginPath();
+      ctx.moveTo(-3.2, 2.5);
+      ctx.quadraticCurveTo(-2.4, -4.5, 0, -8.5);
+      ctx.quadraticCurveTo(2.4, -4.5, 3.2, 2.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 2. 两侧银白微卷垂落鬓发（带冰蓝发尾挑染）
+    ctx.fillStyle = pal.hair;
+    ctx.beginPath();
+    ctx.moveTo(-12.5, -20);
+    ctx.quadraticCurveTo(-16.5 + lockSway * 0.6, -4, -13 + lockSway, 10);
+    ctx.quadraticCurveTo(-8.5 + lockSway * 0.5, 13, -6.5, 4);
+    ctx.quadraticCurveTo(-8, -6, -8, -17);
+    ctx.closePath();
+    ctx.fill();
+
+    // 额前右侧标志性冰蓝挑染一缕（还原立绘 FACE FRONT）
+    ctx.fillStyle = '#7DD3FC';
+    ctx.beginPath();
+    ctx.moveTo(4.2, -31);
+    ctx.quadraticCurveTo(8.2, -21, 5.8 + lockSway * 0.35, -9.5);
+    ctx.quadraticCurveTo(3.6, -12, 4.4, -20);
+    ctx.quadraticCurveTo(2.4, -26, 2.2, -30.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // 右颊前垂落银白+冰蓝挑染发束
+    ctx.fillStyle = '#7DD3FC';
+    ctx.beginPath();
+    ctx.moveTo(9.5, -16);
+    ctx.quadraticCurveTo(13.2 + lockSway * 0.4, -3, 10.5 + lockSway * 0.5, 10);
+    ctx.quadraticCurveTo(7.8, 11, 7.2, 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3. 白色高领颈环 + 银色菱形金属坠饰
+    ctx.fillStyle = '#E6E8F0';
+    ctx.fillRect(-5.2, -2.8, 10.4, 4.6);
+    ctx.fillStyle = '#262330';
+    ctx.fillRect(-5.2, -1.0, 10.4, 1.3);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = '#94A3B8';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(0, -3.2);
+    ctx.lineTo(2.2, -0.4);
+    ctx.lineTo(0, 2.4);
+    ctx.lineTo(-2.2, -0.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
 }
 
 function drawTorsoBlazer(
@@ -2995,6 +3317,164 @@ function drawTorsoBlazer(
   katanaDrawn = false,
   miyaCloakFlare = 0,
 ): void {
+  // 晓月 鴣糸专属：白色/淡银灰高领长款机能风衣（深灰肩带皮扣、酒红垂坠缎带、燕尾下摆菱形金属坠饰）+ 黑色束腰内搭 + 深灰百褶短裙
+  if (pal.isGumi) {
+    // 1. 风衣背后长燕尾下摆（左右开叉 + 尖端银色菱形金属坠饰）
+    ctx.fillStyle = pal.blazerDark;
+    ctx.beginPath();
+    ctx.moveTo(-14, -12);
+    ctx.lineTo(-24, 34);
+    ctx.lineTo(-14, 43);
+    ctx.lineTo(-4, 24);
+    ctx.lineTo(4, 24);
+    ctx.lineTo(14, 43);
+    ctx.lineTo(24, 34);
+    ctx.lineTo(14, -12);
+    ctx.closePath();
+    ctx.fill();
+
+    // 燕尾下摆尖端银色菱形金属坠饰
+    for (const dx of [-14, 14]) {
+      ctx.strokeStyle = '#94A3B8';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(dx, 42);
+      ctx.lineTo(dx, 46);
+      ctx.stroke();
+      ctx.fillStyle = '#E2E8F0';
+      ctx.beginPath();
+      ctx.moveTo(dx, 45);
+      ctx.lineTo(dx + 2.4, 49);
+      ctx.lineTo(dx, 53);
+      ctx.lineTo(dx - 2.4, 49);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 2. 深灰百褶短裙（底部双细白边）
+    ctx.fillStyle = pal.skirt;
+    ctx.beginPath();
+    ctx.moveTo(-11.5, -5);
+    ctx.lineTo(11.5, -5);
+    ctx.lineTo(17.5, 21);
+    ctx.lineTo(-17.5, 21);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#262330';
+    ctx.lineWidth = 1.1;
+    for (const px of [-10, -5, 0, 5, 10]) {
+      ctx.beginPath();
+      ctx.moveTo(px * 0.65, -4);
+      ctx.lineTo(px * 1.1, 20.5);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-17, 19);
+    ctx.lineTo(17, 19);
+    ctx.stroke();
+
+    // 3. 黑色系带束腰内搭
+    ctx.fillStyle = pal.vest;
+    ctx.beginPath();
+    ctx.moveTo(-10.5, -41);
+    ctx.lineTo(10.5, -41);
+    ctx.lineTo(11, -5);
+    ctx.lineTo(-11, -5);
+    ctx.closePath();
+    ctx.fill();
+
+    // 胸前交叉黑皮带与银色菱形扣
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-7, -39);
+    ctx.lineTo(7, -27);
+    ctx.moveTo(7, -39);
+    ctx.lineTo(-7, -27);
+    ctx.stroke();
+    ctx.fillStyle = '#E2E8F0';
+    ctx.beginPath();
+    ctx.moveTo(0, -35.5);
+    ctx.lineTo(2.4, -33);
+    ctx.lineTo(0, -30.5);
+    ctx.lineTo(-2.4, -33);
+    ctx.closePath();
+    ctx.fill();
+
+    // 4. 白色/淡银灰高领长款机能风衣左右前襟
+    ctx.fillStyle = pal.blazer;
+    ctx.strokeStyle = pal.blazerDark;
+    ctx.lineWidth = 0.9;
+    // 左前襟
+    ctx.beginPath();
+    ctx.moveTo(-13.5, -42);
+    ctx.lineTo(-4.5, -42);
+    ctx.lineTo(-6.5, -6);
+    ctx.lineTo(-19.5, 29);
+    ctx.lineTo(-23, 21);
+    ctx.lineTo(-14.5, -10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // 右前襟
+    ctx.beginPath();
+    ctx.moveTo(13.5, -42);
+    ctx.lineTo(4.5, -42);
+    ctx.lineTo(6.5, -6);
+    ctx.lineTo(19.5, 29);
+    ctx.lineTo(23, 21);
+    ctx.lineTo(14.5, -10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 高立机能翻领（深灰内衬）
+    ctx.fillStyle = '#E6E8F0';
+    ctx.strokeStyle = '#262330';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(-12, -41);
+    ctx.lineTo(-15.5, -47);
+    ctx.lineTo(-5.5, -44);
+    ctx.lineTo(5.5, -44);
+    ctx.lineTo(15.5, -47);
+    ctx.lineTo(12, -41);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 深灰肩带皮扣 + 腰带
+    ctx.fillStyle = '#262330';
+    ctx.fillRect(-13.5, -40, 5.2, 3.2);
+    ctx.fillRect(8.3, -40, 5.2, 3.2);
+    ctx.fillRect(-11.5, -10, 23, 3.2);
+    ctx.fillStyle = '#CBD5E1';
+    ctx.fillRect(-2.2, -10.3, 4.4, 3.8);
+
+    // 标志性酒红垂坠缎带（从腰侧斜垂至腿侧，带银色菱形纹）
+    ctx.fillStyle = pal.tie;
+    ctx.beginPath();
+    ctx.moveTo(6.5, -8);
+    ctx.lineTo(11.5, -8);
+    ctx.lineTo(16.5, 30);
+    ctx.lineTo(13.2, 34);
+    ctx.lineTo(10.5, 28);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#E2E8F0';
+    ctx.beginPath();
+    ctx.moveTo(13.0, 20);
+    ctx.lineTo(14.8, 23);
+    ctx.lineTo(13.0, 26);
+    ctx.lineTo(11.2, 23);
+    ctx.closePath();
+    ctx.fill();
+    return;
+  }
+
   // 绘绘骷专属：墨绿带兜帽森系短披风（胸口金色世界树圆扣+金枝绣纹+立体绿叶）+ 深炭蓝收腰裙甲 + 皮带腰包 + 不对称开叉裙摆
   if (pal.isHuihuiku) {
     // 1. 内层白色短衬裙
@@ -5894,6 +6374,267 @@ function drawHuihuikuLivingWoodArm(
 }
 
 /** 绘绘骷专属战斗视觉特效：3A/空A 翠绿鎏金新月斩光、2 技世界树治愈法阵 + 1 层树藤护甲护光。 */
+function drawGumiGreatsword(
+  ctx: CanvasRenderingContext2D,
+  frame: number,
+  domainOn: boolean,
+): void {
+  // 厚重冷峻银黑/冰蓝重剑：长 ~108px，剑柄在 (0,0)，剑尖朝 +Y 方向（方便垂地拖拽与大弧度挥砍）
+  ctx.save();
+
+  // 1. 剑柄与酒红尾穗
+  ctx.fillStyle = '#1E1B26';
+  ctx.fillRect(-3.2, -20, 6.4, 22);
+  ctx.strokeStyle = '#64748B';
+  ctx.lineWidth = 0.9;
+  for (let y = -16; y <= -4; y += 4) {
+    ctx.beginPath();
+    ctx.moveTo(-3.2, y);
+    ctx.lineTo(3.2, y + 2);
+    ctx.stroke();
+  }
+  // 银色菱形配重剑首
+  ctx.fillStyle = '#CBD5E1';
+  ctx.beginPath();
+  ctx.moveTo(0, -25);
+  ctx.lineTo(4.2, -21);
+  ctx.lineTo(0, -17);
+  ctx.lineTo(-4.2, -21);
+  ctx.closePath();
+  ctx.fill();
+
+  // 2. 机能暗钢护手（两侧斜翼 + 中央冰蓝晶核）
+  ctx.fillStyle = '#262330';
+  ctx.strokeStyle = '#94A3B8';
+  ctx.lineWidth = 1.0;
+  ctx.beginPath();
+  ctx.moveTo(-14, 0);
+  ctx.lineTo(-10, 6);
+  ctx.lineTo(10, 6);
+  ctx.lineTo(14, 0);
+  ctx.lineTo(8, -2);
+  ctx.lineTo(-8, -2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  const coreCol = domainOn ? '#A78BFA' : '#7DD3FC';
+  ctx.fillStyle = coreCol;
+  ctx.beginPath();
+  ctx.moveTo(0, -1);
+  ctx.lineTo(3.4, 3);
+  ctx.lineTo(0, 7);
+  ctx.lineTo(-3.4, 3);
+  ctx.closePath();
+  ctx.fill();
+
+  // 3. 厚重银黑宽刃剑身（深曜石剑脊 + 银白锐利外刃 + 冰蓝发光导能刻槽）
+  ctx.fillStyle = '#1C1B29';
+  ctx.beginPath();
+  ctx.moveTo(-9.5, 6);
+  ctx.lineTo(9.5, 6);
+  ctx.lineTo(11.2, 74);
+  ctx.lineTo(0, 96);
+  ctx.lineTo(-11.2, 74);
+  ctx.closePath();
+  ctx.fill();
+
+  // 银白外刃斜坡（右侧主刃更宽亮，强化金属厚重感）
+  ctx.fillStyle = '#CBD5E1';
+  ctx.beginPath();
+  ctx.moveTo(5.2, 6);
+  ctx.lineTo(9.5, 6);
+  ctx.lineTo(11.2, 74);
+  ctx.lineTo(0, 96);
+  ctx.lineTo(5.8, 72);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#94A3B8';
+  ctx.beginPath();
+  ctx.moveTo(-9.5, 6);
+  ctx.lineTo(-5.8, 6);
+  ctx.lineTo(-6.2, 72);
+  ctx.lineTo(0, 96);
+  ctx.lineTo(-11.2, 74);
+  ctx.closePath();
+  ctx.fill();
+
+  // 冰蓝/空间紫导能刻槽（随时间微脉冲）
+  const pulse = 0.72 + 0.28 * Math.sin(frame * 0.16);
+  ctx.strokeStyle = coreCol;
+  ctx.globalAlpha = pulse;
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.moveTo(0, 11);
+  ctx.lineTo(0, 78);
+  ctx.stroke();
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(0, 14);
+  ctx.lineTo(0, 74);
+  ctx.stroke();
+
+  // 剑身冷硬金属轮廓线
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1.0;
+  ctx.beginPath();
+  ctx.moveTo(-9.5, 6);
+  ctx.lineTo(9.5, 6);
+  ctx.lineTo(11.2, 74);
+  ctx.lineTo(0, 96);
+  ctx.lineTo(-11.2, 74);
+  ctx.closePath();
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawGumiCombatVfx(
+  ctx: CanvasRenderingContext2D,
+  f: Fighter,
+  frame: number,
+): void {
+  if (f.config.visualStyle !== 'gumi') return;
+
+  // 格挡：重剑斜横身前激发冰蓝冷冽偏转屏障
+  if (f.state === 'guard') {
+    const perfect = f.guardHoldFrames <= PERFECT_GUARD_FRAMES;
+    ctx.save();
+    ctx.strokeStyle = perfect ? '#FFFFFF' : '#7DD3FC';
+    ctx.lineWidth = perfect ? 3.2 : 2.2;
+    ctx.globalAlpha = 0.86;
+    ctx.beginPath();
+    ctx.arc(14, -64, 48, -Math.PI * 0.44, Math.PI * 0.44);
+    ctx.stroke();
+    ctx.strokeStyle = '#A78BFA';
+    ctx.lineWidth = 1.4;
+    ctx.globalAlpha = 0.6;
+    ctx.beginPath();
+    ctx.arc(16, -64, 54, -Math.PI * 0.36, Math.PI * 0.36);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (f.state !== 'attack' || !f.currentSkill) return;
+  const sf = f.stateFrame;
+  const sk = f.currentSkill;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  if (sk === 'atk1' && sf >= 6 && sf <= 13) {
+    // 1A 重剑上劈：自下而上凌厉冷白+冰蓝重斩弧
+    const t = 1 - (sf - 6) / 8;
+    ctx.strokeStyle = '#09061B';
+    ctx.globalAlpha = 0.65 * t;
+    ctx.lineWidth = 11 * t;
+    ctx.beginPath();
+    ctx.arc(18, -56, 78, 0.72, -1.25, true);
+    ctx.stroke();
+    ctx.strokeStyle = '#7DD3FC';
+    ctx.globalAlpha = 0.85 * t;
+    ctx.lineWidth = 5.5 * t;
+    ctx.beginPath();
+    ctx.arc(18, -56, 78, 0.72, -1.25, true);
+    ctx.stroke();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.globalAlpha = t;
+    ctx.lineWidth = 2.4 * t;
+    ctx.beginPath();
+    ctx.arc(18, -56, 80, 0.68, -1.22, true);
+    ctx.stroke();
+  } else if ((sk === 'atk2' || sk === 'airAtk') && sf >= 6 && sf <= 14) {
+    // 2A / 空A 重剑下劈：高举重劈弧光 + 地面银白斩压
+    const t = 1 - (sf - 6) / 9;
+    ctx.strokeStyle = '#1E1B4B';
+    ctx.globalAlpha = 0.7 * t;
+    ctx.lineWidth = 12 * t;
+    ctx.beginPath();
+    ctx.arc(20, -64, 84, -1.55, 0.62);
+    ctx.stroke();
+    ctx.strokeStyle = '#7DD3FC';
+    ctx.globalAlpha = 0.9 * t;
+    ctx.lineWidth = 5.5 * t;
+    ctx.beginPath();
+    ctx.arc(20, -64, 84, -1.55, 0.62);
+    ctx.stroke();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.globalAlpha = t;
+    ctx.lineWidth = 2.4 * t;
+    ctx.beginPath();
+    ctx.arc(20, -64, 86, -1.52, 0.58);
+    ctx.stroke();
+  } else if (sk === 'atk3' && sf >= 7 && sf <= 15) {
+    // 3A 横扫空间斩：极细水平空间切裂主线 + 黑紫断层
+    const t = 1 - (sf - 7) / 9;
+    ctx.strokeStyle = '#09061B';
+    ctx.globalAlpha = 0.85 * t;
+    ctx.lineWidth = 9 * t;
+    ctx.beginPath();
+    ctx.moveTo(-26, -64);
+    ctx.lineTo(132, -64);
+    ctx.stroke();
+    ctx.strokeStyle = '#7DD3FC';
+    ctx.globalAlpha = 0.9 * t;
+    ctx.lineWidth = 4 * t;
+    ctx.beginPath();
+    ctx.moveTo(-30, -64);
+    ctx.lineTo(140, -64);
+    ctx.stroke();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.globalAlpha = t;
+    ctx.lineWidth = 2.0 * t;
+    ctx.beginPath();
+    ctx.moveTo(-36, -64);
+    ctx.lineTo(148, -64);
+    ctx.stroke();
+  } else if (sk === 'atk5' && sf >= 10 && sf <= 19) {
+    // 5A 重剑下砸：地面黑紫空间裂纹震波
+    const p = (sf - 10) / 9;
+    const t = 1 - p;
+    ctx.strokeStyle = '#A78BFA';
+    ctx.globalAlpha = 0.85 * t;
+    ctx.lineWidth = 3.5 * t;
+    ctx.beginPath();
+    ctx.ellipse(54, -4, 24 + p * 86, 10 + p * 28, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.globalAlpha = t;
+    ctx.lineWidth = 1.8 * t;
+    ctx.beginPath();
+    ctx.moveTo(54, -6);
+    ctx.lineTo(138 + p * 40, -24);
+    ctx.moveTo(54, -6);
+    ctx.lineTo(146 + p * 44, -4);
+    ctx.moveTo(54, -6);
+    ctx.lineTo(138 + p * 40, 14);
+    ctx.stroke();
+  } else if (sk === 'atk4' || sk === 'skill1' || sk === 'skill2' || sk === 'skill3') {
+    // 左手宿傩式空间斩释法微芒：极细十字星芒在手前瞬闪
+    const pulse = 0.55 + 0.45 * Math.sin(frame * 0.9);
+    const gx = 28;
+    const gy = -78;
+    ctx.strokeStyle = '#7DD3FC';
+    ctx.globalAlpha = 0.72 * pulse;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(gx - 18, gy);
+    ctx.lineTo(gx + 18, gy);
+    ctx.moveTo(gx, gy - 18);
+    ctx.lineTo(gx, gy + 18);
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.globalAlpha = 0.95 * pulse;
+    ctx.beginPath();
+    ctx.arc(gx, gy, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 function drawHuihuikuCombatVfx(ctx: CanvasRenderingContext2D, f: Fighter, frame: number): void {
   if (f.config.visualStyle !== 'huihuiku') return;
   const sk = f.state === 'attack' ? f.currentSkill : null;
@@ -6193,6 +6934,15 @@ export function drawProceduralFighter(
     ctx.beginPath();
     ctx.ellipse(bootX - 3, bootY - 1.5, 3.2, 1.6, -0.5, 0, Math.PI * 2);
     ctx.fill();
+  } else if (pal.isGumi) {
+    // 晓月鴣糸后腿：白皙大腿 + 深灰过膝丝袜 + 白黑系带短靴
+    const sockTopX = lerp(hipX - 4, backKneeX, 0.62);
+    const sockTopY = lerp(hipY, backKneeY, 0.62);
+    const bootX = lerp(backKneeX, backFootX, 0.62);
+    const bootY = lerp(backKneeY, backFootY, 0.62);
+    drawLimbSegment(ctx, hipX - 4, hipY, sockTopX, sockTopY, 10, pal.skinShade);
+    drawLimbSegment(ctx, sockTopX, sockTopY, bootX, bootY, 9.0, pal.pantsDark);
+    drawLimbSegment(ctx, bootX, bootY, backFootX, backFootY, 9.6, '#CBD5E1');
   } else {
     drawLimbSegment(ctx, hipX - 4, hipY, backKneeX, backKneeY, pal.isBeisheng ? 10.5 : 12, pal.pantsDark);
     drawLimbSegment(ctx, backKneeX, backKneeY, backFootX, backFootY, pal.isBeisheng ? 8.6 : 10, pal.pantsDark);
@@ -6246,6 +6996,26 @@ export function drawProceduralFighter(
     ctx.ellipse(bootX - 4.2, bootY - 1.5, 3.6, 1.8, -0.6, 0, Math.PI * 2);
     ctx.ellipse(bootX + 4.2, bootY - 1.5, 3.6, 1.8, 0.6, 0, Math.PI * 2);
     ctx.fill();
+  } else if (pal.isGumi) {
+    // 晓月鴣糸前腿：白皙大腿 + 单黑皮环 + 深灰过膝丝袜 + 白黑系带机能短靴
+    const sockTopX = lerp(hipX + 4, frontKneeX, 0.62);
+    const sockTopY = lerp(hipY, frontKneeY, 0.62);
+    const bootX = lerp(frontKneeX, frontFootX, 0.62);
+    const bootY = lerp(frontKneeY, frontFootY, 0.62);
+    drawLimbSegment(ctx, hipX + 4, hipY, sockTopX, sockTopY, 10.5, pal.skin);
+    drawLimbSegment(ctx, sockTopX, sockTopY, bootX, bootY, 9.4, pal.pants);
+    drawLimbSegment(ctx, bootX, bootY, frontFootX, frontFootY, 10.0, '#E6E8F0');
+    // 大腿黑皮环（还原立绘左腿）
+    const garterX = lerp(hipX + 4, sockTopX, 0.55);
+    const garterY = lerp(hipY, sockTopY, 0.55);
+    ctx.fillStyle = '#262330';
+    ctx.fillRect(garterX - 5.2, garterY - 1.5, 10.4, 2.4);
+    // 过膝袜口银扣与短靴黑鞋带
+    ctx.fillStyle = '#CBD5E1';
+    ctx.fillRect(sockTopX - 4.6, sockTopY - 1.2, 9.2, 1.6);
+    ctx.fillStyle = '#262330';
+    ctx.fillRect(bootX - 4.2, bootY + 2, 8.4, 1.8);
+    ctx.fillRect(bootX - 4.0, bootY + 6, 8.0, 1.8);
   } else {
     drawLimbSegment(ctx, hipX + 4, hipY, frontKneeX, frontKneeY, pal.isBeisheng ? 11 : 12.5, pal.pants);
     drawLimbSegment(ctx, frontKneeX, frontKneeY, frontFootX, frontFootY, pal.isBeisheng ? 9 : 10.5, pal.pants);
@@ -6311,6 +7081,12 @@ export function drawProceduralFighter(
     ctx.rotate(pose.headTilt * 0.55);
     drawHuihuikuBackHair(ctx, pal, frame);
     ctx.restore();
+  } else if (pal.isGumi) {
+    ctx.save();
+    ctx.translate(0, -45);
+    ctx.rotate(pose.headTilt * 0.55);
+    drawGumiBackHair(ctx, pal, frame);
+    ctx.restore();
   }
   let miyaCloakFlare = 0;
   if (pal.isMiya) {
@@ -6361,6 +7137,15 @@ export function drawProceduralFighter(
     ctx.translate(pose.bottleGroundX ?? 54, pose.bottleGroundY ?? -40);
     ctx.rotate(pose.bottleAngleOffset);
     drawComicMilkBottle(ctx, pose.bottleScale);
+    ctx.restore();
+  }
+
+  // 晓月鴣糸：释放 4A / 技能 1 / 技能 3 时重剑顿插在身侧地面
+  if (pose.greatswordVisible && pose.greatswordGrounded) {
+    ctx.save();
+    ctx.translate(pose.greatswordGroundX ?? -18, (pose.greatswordGroundY ?? -2) - 88);
+    ctx.rotate(pose.greatswordAngleOffset ?? -0.08);
+    drawGumiGreatsword(ctx, frame, f.domainFrames > 0);
     ctx.restore();
   }
 
@@ -6495,6 +7280,15 @@ export function drawProceduralFighter(
     ctx.restore();
   }
 
+  if (pose.greatswordVisible && !pose.greatswordGrounded) {
+    const forearmAngle = Math.atan2(frontHandY - frontElbY, frontHandX - frontElbX);
+    ctx.save();
+    ctx.translate(frontHandX + 1, frontHandY);
+    ctx.rotate(forearmAngle - Math.PI / 2 + (pose.greatswordAngleOffset ?? 0.62));
+    drawGumiGreatsword(ctx, frame, f.domainFrames > 0);
+    ctx.restore();
+  }
+
   // 握武器右手掌（未夜佩戴黑色战术手套）
   ctx.fillStyle = pal.isMiya ? '#1B1D24' : pal.skin;
   ctx.beginPath();
@@ -6508,9 +7302,10 @@ export function drawProceduralFighter(
   drawMiyaCombatVfx(ctx, f, frame);
   drawMaomaoCombatVfx(ctx, f, frame);
   drawHuihuikuCombatVfx(ctx, f, frame);
+  drawGumiCombatVfx(ctx, f, frame);
 
   // 非正式测试角色攻击弧光
-  if (!pal.isBeisheng && !pal.isTianxi && !pal.isChen && !pal.isMiya && !pal.isMaomao && !pal.isHuihuiku && f.state === 'attack' && f.currentSkill) {
+  if (!pal.isBeisheng && !pal.isTianxi && !pal.isChen && !pal.isMiya && !pal.isMaomao && !pal.isHuihuiku && !pal.isGumi && f.state === 'attack' && f.currentSkill) {
     const move = getFighterMove(f, f.currentSkill);
     if (f.stateFrame >= move.activeStart - 1 && f.stateFrame <= move.activeEnd + 2) {
       ctx.strokeStyle = f.config.accentColor;

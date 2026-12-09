@@ -37,6 +37,7 @@ import {
   DASH_INVINCIBLE_FRAMES_PVP,
   DASH_SPEED_X,
   DASH_SPEED_Y,
+  FPS,
   GRAVITY,
   GROUND_FRICTION,
   GUARD_BREAK_COOLDOWN_FRAMES,
@@ -163,6 +164,11 @@ function createFighter(
     catHeadRainTick: 0,
     vineArmorStacks: 0,
     healChannelTicksDone: 0,
+    gumiConvergeFrames: 0,
+    gumiConvergeMaxFrames: 0,
+    gumiConvergeTick: 0,
+    lastSpatialBatchId: 0,
+    lastSpatialBatchDmg: 0,
     secondHitDone: false,
     grabbedTargetId: null,
     grabSlamCount: 0,
@@ -294,6 +300,7 @@ export function createInitialGameState(
     projectiles: [],
     summons: [],
     warningZones: [],
+    spatialSlashes: [],
     effects: [],
     nextEntityId: 1,
     winner: null,
@@ -445,10 +452,11 @@ function tryStartDomain(state: GameState, f: Fighter): boolean {
   if (!canCastState) return false;
 
   const isStarNebula = spec.kind === 'star_nebula';
+  const isSpatialRift = spec.kind === 'spatial_rift';
   spendEnergy(f, spec.energyCost);
   f.domainFrames = spec.durationFrames;
   f.maxDomainFrames = spec.durationFrames;
-  f.domainTickTimer = isStarNebula ? 18 : 15; // 开场短延迟落下第一波，15s 内稳定 15 次
+  f.domainTickTimer = isSpatialRift ? 10 : isStarNebula ? 18 : 15;
   f.dashFrames = 0;
   f.vx = 0;
   f.vy = 0;
@@ -457,7 +465,12 @@ function tryStartDomain(state: GameState, f: Fighter): boolean {
 
   state.hitstopFrames = Math.max(state.hitstopFrames, 12);
   state.screenShake = Math.max(state.screenShake, 10);
-  if (isStarNebula) {
+  if (isSpatialRift) {
+    const secs = Math.round(spec.durationFrames / FPS);
+    pushEffect(state, 'spatialDomainBurst', f.x, f.y, f.z + 64, 36, '#A78BFA', spec.name);
+    pushEffect(state, 'domainBurst', f.x, f.y, f.z + 60, 34, '#7DD3FC', spec.name);
+    pushEffect(state, 'floatingText', f.x, f.y, f.z + 150, 48, '#E0F2FE', `${spec.name}! ${secs}s`);
+  } else if (isStarNebula) {
     pushEffect(state, 'nebulaBurst', f.x, f.y, f.z + 64, 36, '#F472B6', spec.name);
     pushEffect(state, 'domainBurst', f.x, f.y, f.z + 60, 34, '#38BDF8', spec.name);
     pushEffect(state, 'floatingText', f.x, f.y, f.z + 150, 46, '#FDE047', `${spec.name}! 15s`);
@@ -1763,10 +1776,11 @@ function updateFighter(
     }
   }
 
-  // 独立领域技倒计时（泷泽辰「领域·猫野大行军」/ 朝凪猫猫「领域展开·星云迸发」）
+  // 独立领域技倒计时（泷泽辰「领域·猫野大行军」/ 朝凪猫猫「领域展开·星云迸发」/ 晓月鴣糸「领域展开·千系裂空」）
   if (f.domainFrames > 0 && f.config.domainSkill) {
     const spec = f.config.domainSkill;
     const isStarNebula = spec.kind === 'star_nebula';
+    const isSpatialRift = spec.kind === 'spatial_rift';
     f.domainFrames--;
     if (state.winner === null && f.state !== 'ko') {
       f.domainTickTimer--;
@@ -1774,7 +1788,52 @@ function updateFighter(
         f.domainTickTimer = spec.tickIntervalFrames;
         const opp = state.fighters[f.id === 0 ? 1 : 0];
         if (opp.state !== 'ko') {
-          if (isStarNebula) {
+          if (isSpatialRift) {
+            // 每 0.1s 在全图随机位置释放 1 道随机角度直线空间斩（带 0.28s 极细预警线）
+            const seq = Math.floor((spec.durationFrames - f.domainFrames) / Math.max(1, spec.tickIntervalFrames));
+            const h1 = ((seq * 2654435761 + state.frame * 97 + f.id * 313) >>> 0) % 10000;
+            const h2 = ((seq * 2246822519 + state.frame * 53 + f.id * 719) >>> 0) % 10000;
+            const h3 = ((seq * 3266489917 + state.frame * 37 + f.id * 911) >>> 0) % 10000;
+            const r1 = h1 / 10000;
+            const r2 = h2 / 10000;
+            const r3 = h3 / 10000;
+            // 约 1/3 概率锚点略微靠近对手附近形成压迫，其余全图随机
+            const cx =
+              seq % 3 === 0
+                ? clamp(opp.x + (r1 - 0.5) * 260, ARENA_MIN_X + 40, ARENA_MAX_X - 40)
+                : ARENA_MIN_X + 30 + r1 * (ARENA_MAX_X - ARENA_MIN_X - 60);
+            const cy =
+              seq % 3 === 0
+                ? clamp(opp.y - opp.z - 56 + (r2 - 0.5) * 160, 260, ARENA_MAX_Y - 12)
+                : 250 + r2 * (ARENA_MAX_Y - 260);
+            const angle = r3 * Math.PI;
+            const halfLen = 190 + ((h1 + h2) % 110);
+            const dx = Math.cos(angle) * halfLen;
+            const dy = Math.sin(angle) * halfLen;
+            if (state.spatialSlashes.length >= 56) {
+              state.spatialSlashes.shift();
+            }
+            state.spatialSlashes.push({
+              id: state.nextEntityId++,
+              owner: f.id,
+              x1: cx - dx,
+              y1: cy - dy,
+              x2: cx + dx,
+              y2: cy + dy,
+              groundY: clamp(cy + 40, ARENA_MIN_Y, ARENA_MAX_Y),
+              depthY: 999,
+              warningFrames: spec.warningLeadFrames,
+              maxWarningFrames: spec.warningLeadFrames,
+              life: 20,
+              maxLife: 20,
+              damage: spec.clawDamage,
+              noStun: true,
+              knockbackX: 2.4,
+              hitCooldownFrames: spec.spatialHitCooldownFrames ?? 15,
+              hitDone: false,
+              source: 'domain_rift',
+            });
+          } else if (isStarNebula) {
             // 每 0.5s 在地图全区域随机降落 1 颗星云巨星，落地后分裂为双倍密度与双倍弹速的不等速彩色五角星弹幕
             const seq = Math.floor((spec.durationFrames - f.domainFrames) / Math.max(1, spec.tickIntervalFrames));
             const rx = ((seq * 397 + state.frame * 53 + f.id * 131) % 997) / 997;
@@ -1843,8 +1902,8 @@ function updateFighter(
           f.y,
           f.z + 140,
           36,
-          '#38BDF8',
-          '星云领域结束',
+          isSpatialRift ? '#A78BFA' : '#38BDF8',
+          isSpatialRift ? '千系裂空结束' : '星云领域结束',
         );
       }
     }
@@ -1861,6 +1920,65 @@ function updateFighter(
         '#bae6fd',
         '猫爪回归!',
       );
+    }
+  }
+
+  // 晓月鴣糸 3 技能：合围裂空（屏幕四周向中央汇聚切割 ~2.5s，单道低伤无硬直 + 短时命中保护）
+  if (f.gumiConvergeFrames > 0) {
+    f.gumiConvergeFrames--;
+    f.gumiConvergeTick++;
+    const convSpec = getFighterMove(f, 'skill3').spatialConvergeSpec;
+    if (
+      convSpec &&
+      state.winner === null &&
+      f.state !== 'ko' &&
+      f.gumiConvergeTick % convSpec.intervalFrames === 0
+    ) {
+      const wave = Math.floor(f.gumiConvergeTick / convSpec.intervalFrames);
+      const prog = 1 - f.gumiConvergeFrames / Math.max(1, f.gumiConvergeMaxFrames); // 0 -> 1
+      const centerX = (ARENA_MIN_X + ARENA_MAX_X) / 2; // 640
+      const centerY = 475;
+      // 随进度从屏幕四边向正中收束
+      const radiusX = Math.max(24, (1 - prog * 0.92) * 560);
+      const radiusY = Math.max(18, (1 - prog * 0.92) * 235);
+      const cutsThisWave = prog > 0.82 ? 3 : 2;
+      for (let k = 0; k < cutsThisWave; k++) {
+        const theta = wave * 0.86 + k * Math.PI + (prog > 0.82 ? k * 0.68 : 0);
+        const cx = centerX + Math.cos(theta) * radiusX;
+        const cy = clamp(centerY + Math.sin(theta) * radiusY, 175, 650);
+        // 切线方向：略偏切向/斜向，越靠近中心越交错成网
+        const slashAng = theta + Math.PI * 0.5 + Math.sin(wave * 1.7 + k * 2.1) * 0.48;
+        const halfLen = prog > 0.82 ? 250 : 210 + (wave % 3) * 24;
+        const dx = Math.cos(slashAng) * halfLen;
+        const dy = Math.sin(slashAng) * halfLen;
+        if (state.spatialSlashes.length >= 56) {
+          state.spatialSlashes.shift();
+        }
+        state.spatialSlashes.push({
+          id: state.nextEntityId++,
+          owner: f.id,
+          x1: cx - dx,
+          y1: cy - dy,
+          x2: cx + dx,
+          y2: cy + dy,
+          groundY: clamp(cy + 36, ARENA_MIN_Y, ARENA_MAX_Y),
+          depthY: 999,
+          warningFrames: convSpec.warningFrames,
+          maxWarningFrames: convSpec.warningFrames,
+          life: 18,
+          maxLife: 18,
+          damage: convSpec.damage,
+          noStun: true,
+          knockbackX: 2.2,
+          hitCooldownFrames: 11,
+          hitDone: false,
+          source: 'skill3_converge',
+        });
+      }
+      if (f.gumiConvergeFrames === 10) {
+        state.screenShake = Math.max(state.screenShake, 7);
+        pushEffect(state, 'spatialDomainBurst', centerX, centerY + 35, 55, 24, '#A78BFA');
+      }
     }
   }
 
@@ -2289,6 +2407,7 @@ function updateFighter(
         const isMiyaShot = f.currentSkill === 'skill3' && f.lastSkill3WasShot;
         const isMaomao = f.config.visualStyle === 'maomao';
         const isHuihuiku = f.config.visualStyle === 'huihuiku';
+        const isGumi = f.config.visualStyle === 'gumi';
         const spawnX = f.x + f.facing * spec.offsetX;
         const spawnZ = f.z + spec.offsetZ;
         if (isMiyaShot) {
@@ -2311,6 +2430,7 @@ function updateFighter(
             : 'star_small'
           : undefined;
         const huihuikuVisual = isHuihuiku && move.id === 'atk5' ? 'leaf_orb' : undefined;
+        const gumiVisual = isGumi ? 'spatial_slash' : undefined;
         state.projectiles.push({
           id: state.nextEntityId++,
           owner: f.id,
@@ -2330,10 +2450,12 @@ function updateFighter(
           color: starCol ? starCol.color : spec.color,
           coreColor: starCol ? starCol.coreColor : spec.coreColor,
           isRainbow: starCol ? starCol.isRainbow : undefined,
-          visual: isMiyaShot ? 'm45a1_bullet' : (maomaoVisual ?? huihuikuVisual),
+          visual: isMiyaShot ? 'm45a1_bullet' : (maomaoVisual ?? huihuikuVisual ?? gumiVisual),
           damageOverride: move.projectileDamageOverride,
           moveOverride: isMiyaShot ? move : undefined,
           splitOnEnd: move.starSplitSpec ? { ...move.starSplitSpec } : undefined,
+          slashAngle: isGumi ? 0 : undefined,
+          slashLength: isGumi ? 112 : undefined,
         });
       }
 
@@ -2641,6 +2763,165 @@ function updateFighter(
         state.screenShake = Math.max(state.screenShake, 11);
         pushEffect(state, 'ancientTreeRise', treeX, treeY, 0, 32, '#E5C158');
         pushEffect(state, 'floatingText', treeX, treeY, 220, 42, '#E5C158', '万叶古树降临!');
+      }
+
+      // 晓月鴣糸 4A：左手·双空间斩 X（前方瞬间切出两道交错 X 形空间裂痕）
+      if (move.spatialXSlashSpec) {
+        const xs = move.spatialXSlashSpec;
+        const idx = xs.spawnFrames.indexOf(f.stateFrame);
+        if (idx >= 0) {
+          const cx = clamp(f.x + f.facing * xs.offsetX, ARENA_MIN_X - 40, ARENA_MAX_X + 40);
+          const cy = f.y - f.z - xs.offsetZ;
+          const ang = idx === 0 ? -0.72 * f.facing : 0.72 * f.facing;
+          const half = xs.length * 0.5;
+          const dx = Math.cos(ang) * half;
+          const dy = Math.sin(ang) * half;
+          state.spatialSlashes.push({
+            id: state.nextEntityId++,
+            owner: f.id,
+            x1: cx - dx,
+            y1: cy - dy,
+            x2: cx + dx,
+            y2: cy + dy,
+            groundY: f.y,
+            depthY: move.depthY + 12,
+            warningFrames: 2,
+            maxWarningFrames: 2,
+            life: 18,
+            maxLife: 18,
+            damage: xs.damage,
+            hitstun: move.hitstun,
+            knockbackX: move.knockbackX,
+            launchZ: 0,
+            protectionGain: move.protectionGain,
+            flatEnergyGain: xs.flatEnergyGain,
+            hitDone: false,
+            source: 'atk4_x',
+          });
+          pushEffect(state, 'spatialSlashBurst', cx, f.y, f.z + xs.offsetZ, 14, '#7DD3FC');
+        }
+      }
+
+      // 晓月鴣糸 5A：重剑下砸向前方扇面切出 3 道前飞空间斩（与砸地合计封顶 71）
+      if (move.spatialFanSpec && f.stateFrame === move.spatialFanSpec.spawnFrame) {
+        const sf = move.spatialFanSpec;
+        const batchId = state.nextEntityId++;
+        const remainingCap = f.skillHitDone ? Math.max(0, sf.capDamage - move.damage) : sf.capDamage;
+        for (let k = 0; k < sf.angles.length; k++) {
+          const ang = sf.angles[k];
+          const vx = f.facing * Math.cos(ang) * sf.speed;
+          const vy = Math.sin(ang) * sf.speed * 0.55;
+          state.projectiles.push({
+            id: state.nextEntityId++,
+            owner: f.id,
+            skillId: move.id,
+            x: f.x + f.facing * 56,
+            y: f.y,
+            z: f.z + 58 + (k - 1) * 14,
+            vx,
+            vy,
+            facing: f.facing,
+            width: 68,
+            height: 30,
+            depthY: 38,
+            life: sf.lifeFrames,
+            maxLife: sf.lifeFrames,
+            hitDone: false,
+            color: '#7DD3FC',
+            coreColor: '#F8FAFC',
+            visual: 'spatial_slash',
+            damageOverride: sf.damage,
+            slashAngle: ang * f.facing,
+            slashLength: sf.slashLength,
+            batchId,
+            batchCapDamage: remainingCap,
+          });
+        }
+        pushEffect(state, 'spatialSlashBurst', f.x + f.facing * 58, f.y, f.z + 40, 18, '#A78BFA');
+      }
+
+      // 晓月鴣糸 1 技能：八方裂斩（自身为中心向 8 方向放射极细空间斩，同目标封顶 130 伤）
+      if (move.spatialOctaSpec && f.stateFrame === move.spatialOctaSpec.spawnFrame) {
+        const os = move.spatialOctaSpec;
+        const batchId = state.nextEntityId++;
+        const cx = f.x;
+        const cy = f.y - f.z - 58;
+        for (let k = 0; k < os.count; k++) {
+          const ang = (k / os.count) * Math.PI * 2 + 0.14;
+          const x2 = cx + Math.cos(ang) * os.length;
+          const y2 = cy + Math.sin(ang) * os.length * 0.68;
+          state.spatialSlashes.push({
+            id: state.nextEntityId++,
+            owner: f.id,
+            x1: cx + Math.cos(ang) * 16,
+            y1: cy + Math.sin(ang) * 12,
+            x2,
+            y2,
+            groundY: f.y,
+            depthY: move.depthY + 26,
+            warningFrames: os.warningFrames,
+            maxWarningFrames: os.warningFrames,
+            life: 20,
+            maxLife: 20,
+            damage: os.damage,
+            hitstun: move.hitstun,
+            knockbackX: move.knockbackX,
+            launchZ: move.launchZ,
+            protectionGain: 4,
+            hitDone: false,
+            source: 'skill1_octa',
+            batchId,
+            batchCapDamage: os.capDamage,
+          });
+        }
+        state.screenShake = Math.max(state.screenShake, 7);
+        pushEffect(state, 'spatialSlashBurst', f.x, f.y, f.z + 58, 22, '#7DD3FC');
+      }
+
+      // 晓月鴣糸 2 技能：五连空间斩（前方高频连续发射 5 道角度交错的空间斩）
+      if (move.spatialRapidSpec) {
+        const rs = move.spatialRapidSpec;
+        const idx = rs.frames.indexOf(f.stateFrame);
+        if (idx >= 0) {
+          const ang = rs.angles[idx % rs.angles.length];
+          const zOff = 48 + ((idx * 17) % 34);
+          state.projectiles.push({
+            id: state.nextEntityId++,
+            owner: f.id,
+            skillId: move.id,
+            x: f.x + f.facing * 52,
+            y: f.y + ((idx % 2 === 0 ? -1 : 1) * 6),
+            z: f.z + zOff,
+            vx: f.facing * rs.speed,
+            vy: Math.sin(ang) * 1.4,
+            facing: f.facing,
+            width: 72,
+            height: 30,
+            depthY: 40,
+            life: rs.lifeFrames,
+            maxLife: rs.lifeFrames,
+            hitDone: false,
+            color: '#7DD3FC',
+            coreColor: '#F8FAFC',
+            noStun: true,
+            visual: 'spatial_slash',
+            damageOverride: rs.damage,
+            slashAngle: ang * f.facing,
+            slashLength: rs.slashLength,
+          });
+          pushEffect(state, 'spatialSlashBurst', f.x + f.facing * 52, f.y, f.z + zOff, 12, '#A78BFA');
+        }
+      }
+
+      // 晓月鴣糸 3 技能：合围裂空（激活 ~2.5s 屏幕四周向中央合围切割）
+      if (move.spatialConvergeSpec && f.stateFrame === move.spatialConvergeSpec.triggerFrame) {
+        const cs = move.spatialConvergeSpec;
+        f.gumiConvergeFrames = cs.durationFrames;
+        f.gumiConvergeMaxFrames = cs.durationFrames;
+        f.gumiConvergeTick = 0;
+        state.screenShake = Math.max(state.screenShake, 8);
+        pushEffect(state, 'spatialDomainBurst', f.x, f.y, f.z + 64, 28, '#A78BFA', '合围裂空');
+        pushEffect(state, 'floatingText', f.x, f.y, f.z + 148, 40, '#E0F2FE', '合围裂空!');
       }
 
       if (f.stateFrame >= move.totalFrames) {
@@ -3212,6 +3493,17 @@ function resolveCombatHits(state: GameState): void {
     const blockedByDanmakuIFrame = Boolean(p.noStun && defender.danmakuHitCooldown > 0);
     if (!p.hitDone && !blockedByDanmakuIFrame && boxesOverlap3D(pBox, hurtbox)) {
       const baseMove = p.moveOverride ?? getFighterMove(attacker, p.skillId);
+      let effectiveDmg = p.damageOverride ?? baseMove.damage;
+      if (p.batchId !== undefined && p.batchCapDamage !== undefined) {
+        const used = defender.lastSpatialBatchId === p.batchId ? defender.lastSpatialBatchDmg : 0;
+        const remain = Math.max(0, p.batchCapDamage - used);
+        effectiveDmg = Math.min(effectiveDmg, remain);
+        if (effectiveDmg <= 0) {
+          p.hitDone = true;
+          p.life = 0;
+          continue;
+        }
+      }
       const move: SkillMove = p.isDanmaku
         ? {
             ...baseMove,
@@ -3229,7 +3521,7 @@ function resolveCombatHits(state: GameState): void {
         : p.noStun
           ? {
               ...baseMove,
-              damage: p.damageOverride ?? baseMove.damage,
+              damage: effectiveDmg,
               knockbackX: 1.8,
               launchZ: 0,
               hitstun: 0,
@@ -3240,14 +3532,31 @@ function resolveCombatHits(state: GameState): void {
               flatEnergyGain: 0,
               shake: 1.2,
             }
-          : p.damageOverride !== undefined
-            ? { ...baseMove, damage: p.damageOverride }
+          : p.damageOverride !== undefined || p.batchId !== undefined
+            ? {
+                ...baseMove,
+                damage: effectiveDmg,
+                flatEnergyGain:
+                  p.visual === 'spatial_slash' && p.skillId === 'atk3'
+                    ? 0.35
+                    : p.visual === 'spatial_slash' && p.skillId === 'atk5'
+                      ? 0.5
+                      : baseMove.flatEnergyGain,
+              }
             : baseMove;
 
       const wasPerfectGuard =
         defender.state === 'guard' && defender.guardHoldFrames <= PERFECT_GUARD_FRAMES;
       const hit = applyHit(state, attacker, defender, move, p.x, defender.y, p.z, p.x - p.vx);
       if (hit) {
+        if (p.batchId !== undefined) {
+          if (defender.lastSpatialBatchId !== p.batchId) {
+            defender.lastSpatialBatchId = p.batchId;
+            defender.lastSpatialBatchDmg = effectiveDmg;
+          } else {
+            defender.lastSpatialBatchDmg += effectiveDmg;
+          }
+        }
         if (p.noStun) {
           // 短时多段弹幕命中保护（4 帧 ≈ 0.067s），防止 50+ 颗贴脸一帧瞬秒
           defender.danmakuHitCooldown = 4;
@@ -3269,6 +3578,8 @@ function resolveCombatHits(state: GameState): void {
           pushEffect(state, 'starShatter', p.x, p.y, p.z, 16, p.color);
         } else if (p.visual === 'leaf_orb' || p.visual === 'leaf_fan') {
           pushEffect(state, 'leafBurst', p.x, p.y, p.z, p.visual === 'leaf_orb' ? 22 : 14, p.color);
+        } else if (p.visual === 'spatial_slash') {
+          pushEffect(state, 'spatialSlashBurst', p.x, p.y, p.z, 16, '#7DD3FC');
         }
         if (p.splitOnEnd) {
           spawnStarSplit(p, attacker);
@@ -3478,6 +3789,132 @@ function resolveCombatHits(state: GameState): void {
         }
       }
       state.warningZones.splice(i, 1);
+    }
+  }
+
+  // 晓月鴣糸：宿傩式直线空间斩预警与切裂判定（4A X 斩 / 1 技八方 / 3 技合围 / 领域千系裂空）
+  for (let i = state.spatialSlashes.length - 1; i >= 0; i--) {
+    const sl = state.spatialSlashes[i];
+    if (sl.warningFrames > 0) {
+      sl.warningFrames--;
+      continue;
+    }
+
+    // 爆发瞬间前 3 帧进行线段-角色躯干碰撞检测
+    if (!sl.hitDone && sl.life >= sl.maxLife - 2) {
+      const attacker = state.fighters[sl.owner];
+      const defender = state.fighters[sl.owner === 0 ? 1 : 0];
+      const blockedByCooldown = Boolean(sl.noStun && defender.danmakuHitCooldown > 0);
+      if (
+        defender.state !== 'ko' &&
+        defender.invincibleFrames <= 0 &&
+        !blockedByCooldown &&
+        Math.abs(defender.y - sl.groundY) <= sl.depthY
+      ) {
+        // 计算角色躯干中心到空间斩线段的距离
+        const px = defender.x;
+        const py = defender.y - defender.z - 56;
+        const vx = sl.x2 - sl.x1;
+        const vy = sl.y2 - sl.y1;
+        const lenSq = vx * vx + vy * vy || 1;
+        const t = clamp(((px - sl.x1) * vx + (py - sl.y1) * vy) / lenSq, 0, 1);
+        const nearX = sl.x1 + t * vx;
+        const nearY = sl.y1 + t * vy;
+        const dist = Math.hypot(px - nearX, py - nearY);
+
+        if (dist <= 38) {
+          let effectiveDmg = sl.damage;
+          if (sl.batchId !== undefined && sl.batchCapDamage !== undefined) {
+            const used = defender.lastSpatialBatchId === sl.batchId ? defender.lastSpatialBatchDmg : 0;
+            const remain = Math.max(0, sl.batchCapDamage - used);
+            effectiveDmg = Math.min(effectiveDmg, remain);
+          }
+
+          if (effectiveDmg > 0) {
+            const slashMove: SkillMove = {
+              id:
+                sl.source === 'atk4_x'
+                  ? 'atk4'
+                  : sl.source === 'skill1_octa'
+                    ? 'skill1'
+                    : 'skill3',
+              name:
+                sl.source === 'domain_rift'
+                  ? '千系裂空'
+                  : sl.source === 'skill3_converge'
+                    ? '合围裂空'
+                    : sl.source === 'skill1_octa'
+                      ? '八方裂斩'
+                      : '双空间斩 X',
+              totalFrames: 1,
+              activeStart: 0,
+              activeEnd: 1,
+              cancelStart: 1,
+              hitboxOffsetX: 0,
+              hitboxOffsetZ: 0,
+              hitboxW: 0,
+              hitboxH: 0,
+              depthY: sl.depthY,
+              damage: effectiveDmg,
+              knockbackX: sl.knockbackX ?? 2.4,
+              launchZ: sl.launchZ ?? 0,
+              hitstun: sl.noStun ? 0 : (sl.hitstun ?? 14),
+              noStun: sl.noStun,
+              hitstop: sl.noStun ? 0 : 2,
+              protectionGain: sl.noStun ? 0 : (sl.protectionGain ?? 4),
+              energyGainMultiplier: 0,
+              flatEnergyGain: sl.flatEnergyGain ?? 0,
+              energyCost: 0,
+              cooldownFrames: 0,
+              canHitGround: true,
+              shake: sl.noStun ? 1.4 : 3.2,
+            };
+            const hit = applyHit(
+              state,
+              attacker,
+              defender,
+              slashMove,
+              nearX,
+              defender.y,
+              Math.max(12, defender.y - nearY),
+              (sl.x1 + sl.x2) * 0.5,
+            );
+            if (hit) {
+              sl.hitDone = true;
+              if (sl.batchId !== undefined) {
+                if (defender.lastSpatialBatchId !== sl.batchId) {
+                  defender.lastSpatialBatchId = sl.batchId;
+                  defender.lastSpatialBatchDmg = effectiveDmg;
+                } else {
+                  defender.lastSpatialBatchDmg += effectiveDmg;
+                }
+              }
+              if (sl.noStun) {
+                defender.danmakuHitCooldown = Math.max(
+                  defender.danmakuHitCooldown,
+                  sl.hitCooldownFrames ?? 12,
+                );
+              }
+              pushEffect(
+                state,
+                'spatialSlashBurst',
+                nearX,
+                defender.y,
+                Math.max(18, defender.y - nearY),
+                14,
+                sl.source === 'domain_rift' ? '#A78BFA' : '#7DD3FC',
+              );
+            }
+          } else {
+            sl.hitDone = true;
+          }
+        }
+      }
+    }
+
+    sl.life--;
+    if (sl.life <= 0) {
+      state.spatialSlashes.splice(i, 1);
     }
   }
 }

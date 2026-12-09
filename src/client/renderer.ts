@@ -36,6 +36,12 @@ import {
   emitChenSwordPrep,
   emitChenSwordSlash,
   emitChenWeakenedWisp,
+  emitGumiDomainAmbient,
+  emitGumiDomainBurst,
+  emitGumiHeavySlash,
+  emitGumiSpatialCut,
+  emitGumiSpatialTrail,
+  emitGumiSwordDragSparks,
   emitHuihuikuAncientTreeAmbient,
   emitHuihuikuGuardLeaves,
   emitHuihuikuHealPulse,
@@ -371,6 +377,113 @@ function stepHuihuikuParticles(state: GameState): void {
     }
   }
   if (seenHuihuikuEffectIds.size > 600) seenHuihuikuEffectIds.clear();
+}
+
+// ───────────── 晓月 鴣糸（gumi）粒子与冷冽闪光驱动（重剑拖地擦火 + 宿傩式空间斩）─────────────
+let lastGumiParticleFrame = -1;
+const seenGumiEffectIds = new Set<number>();
+let gumiScreenFlashAlpha = 0;
+let gumiScreenFlashColor = '#E0F2FE';
+
+function triggerGumiFlash(alpha: number, color = '#E0F2FE'): void {
+  if (alpha > gumiScreenFlashAlpha) {
+    gumiScreenFlashAlpha = alpha;
+    gumiScreenFlashColor = color;
+  }
+}
+
+function drawGumiScreenFlash(ctx: CanvasRenderingContext2D): void {
+  if (gumiScreenFlashAlpha <= 0.004) return;
+  ctx.save();
+  ctx.fillStyle = gumiScreenFlashColor;
+  ctx.globalAlpha = gumiScreenFlashAlpha;
+  ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+  ctx.restore();
+}
+
+function stepGumiParticles(state: GameState): void {
+  if (state.frame === lastGumiParticleFrame) return;
+  if (state.frame < lastGumiParticleFrame) {
+    seenGumiEffectIds.clear();
+    gumiScreenFlashAlpha = 0;
+  }
+  lastGumiParticleFrame = state.frame;
+
+  if (gumiScreenFlashAlpha > 0.004) {
+    gumiScreenFlashAlpha *= 0.78;
+  } else {
+    gumiScreenFlashAlpha = 0;
+  }
+
+  const gumiIds = new Set<Fighter['id']>();
+  for (const f of state.fighters) {
+    if (f.config.visualStyle !== 'gumi') continue;
+    gumiIds.add(f.id);
+    const dir = f.facing;
+    const baseY = f.y - f.z;
+
+    // 领域展开·千系裂空：持续飘浮细长空间尘屑
+    if (f.domainFrames > 0 && state.frame % 3 === 0) {
+      emitGumiDomainAmbient();
+    }
+
+    // 单手拖重剑擦地火花（地面移动 / 瞬步冲刺时剑尖拖在身后擦出火花与尘烟）
+    if (f.z <= 2 && (f.state === 'move' || f.dashFrames > 0)) {
+      const fast = f.dashFrames > 0;
+      if (fast || state.frame % 3 === 0) {
+        emitGumiSwordDragSparks(f.x - dir * 36, f.y - 2, dir, fast);
+      }
+    }
+
+    // 普攻与技能专属粒子节拍
+    if (f.state === 'attack' && f.currentSkill) {
+      const sf = f.stateFrame;
+      if (f.currentSkill === 'atk1' && sf === 7) {
+        emitGumiHeavySlash(f.x + dir * 48, baseY - 38, dir, 'up');
+      } else if (f.currentSkill === 'atk2' && sf === 9) {
+        emitGumiHeavySlash(f.x + dir * 56, f.y - 4, dir, 'down');
+      } else if (f.currentSkill === 'atk3' && sf === 9) {
+        emitGumiHeavySlash(f.x + dir * 58, baseY - 56, dir, 'sweep');
+      } else if (f.currentSkill === 'atk5' && sf === 11) {
+        emitGumiHeavySlash(f.x + dir * 56, f.y - 4, dir, 'slam');
+        triggerGumiFlash(0.11, '#E0F2FE');
+      } else if (f.currentSkill === 'airAtk' && sf === 7) {
+        emitGumiHeavySlash(f.x + dir * 44, baseY - 26, dir, 'down');
+      } else if (f.currentSkill === 'skill1' && sf === 10) {
+        triggerGumiFlash(0.14, '#E0F2FE');
+      }
+    }
+  }
+
+  // 飞行空间斩尾迹光屑
+  for (const p of state.projectiles) {
+    if (p.visual === 'spatial_slash') {
+      emitGumiSpatialTrail(p.x, p.y - p.z, p.vx, p.vy ?? 0);
+    }
+  }
+
+  // 直线空间斩爆发瞬间迸发黑紫断层碎片与银紫光屑
+  for (const sl of state.spatialSlashes) {
+    if (sl.warningFrames === 0 && sl.life === sl.maxLife) {
+      const mx = (sl.x1 + sl.x2) * 0.5;
+      const my = (sl.y1 + sl.y2) * 0.5;
+      const ang = Math.atan2(sl.y2 - sl.y1, sl.x2 - sl.x1);
+      emitGumiSpatialCut(mx, my, ang, sl.source === 'atk4_x' || sl.source === 'skill1_octa');
+    }
+  }
+
+  // 响应晓月鴣糸专属事件
+  for (const e of state.effects) {
+    if (seenGumiEffectIds.has(e.id)) continue;
+    seenGumiEffectIds.add(e.id);
+    if (e.kind === 'spatialSlashBurst') {
+      emitGumiSpatialCut(e.x, e.y - e.z, 0.4, true);
+    } else if (e.kind === 'spatialDomainBurst') {
+      emitGumiDomainBurst(e.x, e.y - e.z);
+      triggerGumiFlash(0.26, '#C4B5FD');
+    }
+  }
+  if (seenGumiEffectIds.size > 600) seenGumiEffectIds.clear();
 }
 
 // ───────────── 月城 恬溪粒子、穿身残影与轻闪驱动（独立隔离，不影响北笙等角色）─────────────
@@ -1340,10 +1453,12 @@ export function renderGame(
     ctx.translate(sx, sy);
   }
 
-  // 独立领域开启时替换整个战斗场地（辰：猫野大行军 / 猫猫：星云迸发），结束时自动恢复原场地
+  // 独立领域开启时替换整个战斗场地（辰：猫野大行军 / 猫猫：星云迸发 / 晓月鴣糸：千系裂空），结束时自动恢复原场地
   const domainCaster = state.fighters.find((f) => f.domainFrames > 0);
   if (domainCaster) {
-    if (domainCaster.config.domainSkill?.kind === 'star_nebula') {
+    if (domainCaster.config.domainSkill?.kind === 'spatial_rift') {
+      drawSpatialDomainStage(ctx, domainCaster, state.frame);
+    } else if (domainCaster.config.domainSkill?.kind === 'star_nebula') {
       drawNebulaDomainStage(ctx, domainCaster, state.frame);
     } else {
       drawCatDomainStage(ctx, domainCaster, state.frame);
@@ -1425,6 +1540,11 @@ export function renderGame(
     }
   }
 
+  // 晓月鴣糸：宿傩式直线空间斩（绘制在人物与弹幕之上，呈现凭空撕裂空间的压迫感）
+  if (state.spatialSlashes.length > 0) {
+    drawSpatialSlashes(ctx, state);
+  }
+
   // 前景特效（受击火花、完挡金光、破防碎盾、大招横幅、飘字）
   for (const e of state.effects) {
     if (e.kind !== 'dashAfterimage') {
@@ -1432,17 +1552,19 @@ export function renderGame(
     }
   }
 
-  // 北笙、恬溪、辰、未夜、猫猫与绘绘骷动态粒子（画在特效之上、HUD 之下）
+  // 北笙、恬溪、辰、未夜、猫猫、绘绘骷与晓月鴣糸动态粒子（画在特效之上、HUD 之下）
   stepBeishengParticles(state);
   stepTianxiParticles(state);
   stepChenParticles(state);
   stepMiyaParticles(state);
   stepMaomaoParticles(state);
   stepHuihuikuParticles(state);
+  stepGumiParticles(state);
   drawParticles(ctx);
   drawTianxiScreenFlash(ctx);
   drawChenScreenFlash(ctx);
   drawMaomaoScreenFlash(ctx);
+  drawGumiScreenFlash(ctx);
 
   if (options.showHitboxes) {
     drawDebugBoxes(ctx, state);
@@ -2130,6 +2252,212 @@ function drawStar5Path(ctx: CanvasRenderingContext2D, r: number, innerRatio = 0.
     else ctx.lineTo(px, py);
   }
   ctx.closePath();
+}
+
+/** 晓月鴣糸独立领域「领域展开·千系裂空」：冷冽银黑/暗紫裂空结界 + 纵横发光空间丝线 + 碎裂镜面地面 */
+function drawSpatialDomainStage(
+  ctx: CanvasRenderingContext2D,
+  caster: Fighter,
+  frame: number,
+): void {
+  const fade = Math.min(1, caster.domainFrames / 20);
+  ctx.save();
+
+  // 深邃冷峻银黑/暗紫裂空穹顶
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, ARENA_MIN_Y + 30);
+  skyGrad.addColorStop(0, '#050610');
+  skyGrad.addColorStop(0.45, '#0F0D24');
+  skyGrad.addColorStop(0.82, '#1B1538');
+  skyGrad.addColorStop(1, '#261E4A');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, STAGE_WIDTH, ARENA_MIN_Y + 20);
+
+  // 高空冷月裂环（被空间切线切开的银白残月光晕）
+  const moonX = STAGE_WIDTH * 0.5;
+  const moonY = 148;
+  const moonGlow = ctx.createRadialGradient(moonX, moonY, 16, moonX, moonY, 195);
+  moonGlow.addColorStop(0, `rgba(224, 242, 254, ${0.22 * fade})`);
+  moonGlow.addColorStop(0.45, `rgba(167, 139, 250, ${0.14 * fade})`);
+  moonGlow.addColorStop(1, 'rgba(15, 13, 36, 0)');
+  ctx.fillStyle = moonGlow;
+  ctx.fillRect(moonX - 200, moonY - 200, 400, 400);
+
+  // 背景纵横交错的极细发光空间丝线（轻量 18 条，零 shadowBlur）
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 18; i++) {
+    const drift = Math.sin(frame * 0.018 + i * 1.37) * 28;
+    const x1 = ((i * 173 + 40) % (STAGE_WIDTH + 160)) - 80 + drift;
+    const y1 = 0;
+    const x2 = x1 + ((i % 2 === 0 ? 1 : -1) * (160 + (i % 4) * 55));
+    const y2 = ARENA_MIN_Y + 12;
+    ctx.strokeStyle = i % 3 === 0 ? '#7DD3FC' : i % 3 === 1 ? '#A78BFA' : '#E2E8F0';
+    ctx.globalAlpha = (0.09 + 0.06 * Math.sin(frame * 0.05 + i)) * fade;
+    ctx.lineWidth = i % 4 === 0 ? 1.4 : 0.85;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // 裂空结界地面（深灰曜石 + 冰蓝/银紫透视空间网格）
+  const floorGrad = ctx.createLinearGradient(0, ARENA_MIN_Y, 0, STAGE_HEIGHT);
+  floorGrad.addColorStop(0, '#16142B');
+  floorGrad.addColorStop(0.55, '#100E20');
+  floorGrad.addColorStop(1, '#090814');
+  ctx.fillStyle = floorGrad;
+  ctx.fillRect(0, ARENA_MIN_Y, STAGE_WIDTH, STAGE_HEIGHT - ARENA_MIN_Y);
+
+  // 透视空间切分线
+  ctx.strokeStyle = `rgba(125, 211, 252, ${0.14 * fade})`;
+  ctx.lineWidth = 1;
+  for (let row = 0; row <= 4; row++) {
+    const y = ARENA_MIN_Y + (row / 4) * (ARENA_MAX_Y - ARENA_MIN_Y);
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(STAGE_WIDTH, y);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = `rgba(167, 139, 250, ${0.12 * fade})`;
+  for (let col = -5; col <= 5; col++) {
+    const topX = STAGE_WIDTH * 0.5 + col * 110;
+    const botX = STAGE_WIDTH * 0.5 + col * 185;
+    ctx.beginPath();
+    ctx.moveTo(topX, ARENA_MIN_Y);
+    ctx.lineTo(botX, STAGE_HEIGHT);
+    ctx.stroke();
+  }
+
+  // 地平线极细银白冰蓝结界线
+  ctx.strokeStyle = `rgba(224, 242, 254, ${0.42 * fade})`;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(0, ARENA_MIN_Y);
+  ctx.lineTo(STAGE_WIDTH, ARENA_MIN_Y);
+  ctx.stroke();
+
+  // 顶部冷冽领域标牌
+  const remainSec = (caster.domainFrames / 60).toFixed(1);
+  ctx.globalAlpha = 0.9 * fade;
+  ctx.fillStyle = 'rgba(10, 9, 26, 0.72)';
+  ctx.fillRect(STAGE_WIDTH / 2 - 148, 84, 296, 26);
+  ctx.strokeStyle = '#7DD3FC';
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(STAGE_WIDTH / 2 - 148, 84, 296, 26);
+  ctx.fillStyle = '#E0F2FE';
+  ctx.font = '700 13px "Segoe UI", "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`领域展开 · 千系裂空   ${remainSec}s`, STAGE_WIDTH / 2, 101);
+  ctx.restore();
+}
+
+/** 晓月鴣糸宿傩式直线空间斩渲染：极细预警切线 -> 瞬闪黑紫空间断层裂痕 + 纯白/冰蓝锋刃切线 */
+function drawSpatialSlashes(ctx: CanvasRenderingContext2D, state: GameState): void {
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (const sl of state.spatialSlashes) {
+    const dx = sl.x2 - sl.x1;
+    const dy = sl.y2 - sl.y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const ux = dx / len;
+    const uy = dy / len;
+
+    if (sl.warningFrames > 0) {
+      // 预警阶段：极细冰蓝/纯白切线，越临近切裂越锐利清晰
+      const p = 1 - sl.warningFrames / Math.max(1, sl.maxWarningFrames);
+      const urgent = sl.warningFrames <= 4;
+      ctx.save();
+      ctx.strokeStyle = urgent ? '#FFFFFF' : '#7DD3FC';
+      ctx.globalAlpha = 0.28 + p * 0.62;
+      ctx.lineWidth = urgent ? 1.8 : 1.1;
+      if (!urgent) {
+        ctx.setLineDash([12, 8]);
+      }
+      ctx.beginPath();
+      ctx.moveTo(sl.x1, sl.y1);
+      ctx.lineTo(sl.x2, sl.y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 两端极细锚点菱星提示方向
+      ctx.fillStyle = urgent ? '#FFFFFF' : '#C4B5FD';
+      ctx.globalAlpha = 0.45 + p * 0.45;
+      const r = 2.6 + p * 1.4;
+      for (const [ex, ey] of [
+        [sl.x1, sl.y1],
+        [sl.x2, sl.y2],
+      ]) {
+        ctx.beginPath();
+        ctx.moveTo(ex, ey - r);
+        ctx.lineTo(ex + r, ey);
+        ctx.lineTo(ex, ey + r);
+        ctx.lineTo(ex - r, ey);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+      continue;
+    }
+
+    // 爆发与黑紫空间断层残痕衰减阶段
+    const age = sl.maxLife - sl.life;
+    const t = sl.life / Math.max(1, sl.maxLife);
+    const isBurst = age <= 4;
+    const mx = (sl.x1 + sl.x2) * 0.5;
+    const my = (sl.y1 + sl.y2) * 0.5;
+
+    // 1) 黑紫空间断层裂隙（两头尖锐收束成针尖，中段撕开暗黑虚空）
+    const riftHalfW = (isBurst ? 6.8 : 4.2) * Math.pow(t, 0.72);
+    ctx.globalAlpha = Math.min(0.95, t * 1.18);
+    ctx.fillStyle = '#09061B';
+    ctx.strokeStyle = '#8B5CF6';
+    ctx.lineWidth = isBurst ? 1.5 : 1.0;
+    ctx.beginPath();
+    ctx.moveTo(sl.x1, sl.y1);
+    ctx.lineTo(mx + nx * riftHalfW, my + ny * riftHalfW);
+    ctx.lineTo(sl.x2, sl.y2);
+    ctx.lineTo(mx - nx * riftHalfW, my - ny * riftHalfW);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 2) 冰蓝外沿锋光
+    ctx.strokeStyle = '#7DD3FC';
+    ctx.globalAlpha = isBurst ? 0.88 : t * 0.65;
+    ctx.lineWidth = isBurst ? 3.8 : 1.9 * t;
+    ctx.beginPath();
+    ctx.moveTo(sl.x1 - ux * 12, sl.y1 - uy * 12);
+    ctx.lineTo(sl.x2 + ux * 12, sl.y2 + uy * 12);
+    ctx.stroke();
+
+    // 3) 极细纯白高亮主切线（宿傩式一闪而过的绝对锋利感）
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.globalAlpha = isBurst ? 1 : Math.max(0, (t - 0.15) * 1.15);
+    ctx.lineWidth = isBurst ? 2.2 : 1.05 * t;
+    ctx.beginPath();
+    ctx.moveTo(sl.x1 - ux * 20, sl.y1 - uy * 20);
+    ctx.lineTo(sl.x2 + ux * 20, sl.y2 + uy * 20);
+    ctx.stroke();
+
+    // 4) 爆发前 5 帧的垂直空间碎裂微痕
+    if (age <= 5) {
+      ctx.strokeStyle = '#E0F2FE';
+      ctx.globalAlpha = 0.75 * (1 - age / 6);
+      ctx.lineWidth = 1.1;
+      for (const ratio of [0.28, 0.5, 0.72]) {
+        const px = sl.x1 + dx * ratio;
+        const py = sl.y1 + dy * ratio;
+        const tick = (ratio === 0.5 ? 11 : 7) * (1 - age / 7);
+        ctx.beginPath();
+        ctx.moveTo(px - nx * tick, py - ny * tick);
+        ctx.lineTo(px + nx * tick, py + ny * tick);
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
 }
 
 /** 朝凪猫猫独立领域「领域展开·星云迸发」：深邃宇宙星云穹顶 + 旋转星环 + 极光星带 + 地面星光倒影 */
@@ -3106,6 +3434,61 @@ function drawProjectile(
     return;
   }
 
+  if (p.visual === 'spatial_slash') {
+    // 晓月鴣糸飞行空间斩：绝非粗笨月牙波，而是极细纯白/冰蓝锋线 + 黑紫空间断层裂隙
+    const halfLen = (p.slashLength ?? 108) * 0.5;
+    const tilt = p.slashAngle ?? 0;
+    ctx.save();
+    ctx.rotate(tilt);
+
+    // 1) 黑紫空间断层裂隙（两头收成极细针尖）
+    ctx.fillStyle = '#09061B';
+    ctx.strokeStyle = '#A78BFA';
+    ctx.lineWidth = 1.25;
+    ctx.globalAlpha = 0.92;
+    ctx.beginPath();
+    ctx.moveTo(-halfLen, 0);
+    ctx.lineTo(0, -4.8);
+    ctx.lineTo(halfLen, 0);
+    ctx.lineTo(0, 4.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 2) 冰蓝外沿极细锋光
+    ctx.strokeStyle = '#7DD3FC';
+    ctx.lineWidth = 3.2;
+    ctx.globalAlpha = 0.72;
+    ctx.beginPath();
+    ctx.moveTo(-halfLen - 10, 0);
+    ctx.lineTo(halfLen + 10, 0);
+    ctx.stroke();
+
+    // 3) 纯白极细主切线
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 1.9;
+    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    ctx.moveTo(-halfLen - 16, 0);
+    ctx.lineTo(halfLen + 16, 0);
+    ctx.stroke();
+
+    // 4) 拖尾平行空间残痕细丝
+    ctx.strokeStyle = '#C4B5FD';
+    ctx.lineWidth = 0.95;
+    ctx.globalAlpha = 0.45;
+    ctx.beginPath();
+    ctx.moveTo(-halfLen * 0.75 - p.facing * 20, -6.5);
+    ctx.lineTo(halfLen * 0.4 - p.facing * 12, -6.5);
+    ctx.moveTo(-halfLen * 0.65 - p.facing * 16, 6.5);
+    ctx.lineTo(halfLen * 0.45 - p.facing * 10, 6.5);
+    ctx.stroke();
+
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
   if (owner.config.visualStyle === 'maomao' || p.visual?.startsWith('star_')) {
     // 朝凪猫猫高性能二次元五角星弹幕（零 shadowBlur，轻量双层叠光稳 60FPS）
     const isLarge = p.visual === 'star_large';
@@ -3540,6 +3923,59 @@ function drawForegroundEffect(
     ctx.rotate(p * 0.6);
     drawStar5Path(ctx, 44 + p * 180, 0.44);
     ctx.stroke();
+  } else if (e.kind === 'spatialSlashBurst') {
+    // 宿傩式空间切裂命中瞬闪：极细冷白十字切芒 + 黑紫菱形空间裂口
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const p = 1 - ratio;
+    const r = 18 + p * 38;
+    ctx.fillStyle = '#09061B';
+    ctx.strokeStyle = '#A78BFA';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.34);
+    ctx.lineTo(r * 0.34, 0);
+    ctx.lineTo(0, r * 0.34);
+    ctx.lineTo(-r * 0.34, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2.0 * ratio + 0.6;
+    ctx.beginPath();
+    ctx.moveTo(-r, -r * 0.25);
+    ctx.lineTo(r, r * 0.25);
+    ctx.moveTo(r * 0.55, -r * 0.65);
+    ctx.lineTo(-r * 0.55, r * 0.65);
+    ctx.stroke();
+  } else if (e.kind === 'spatialDomainBurst') {
+    // 千系裂空 / 合围裂空展开：冷冽银白/冰蓝扩张结界环 + 6 道瞬闪极细空间丝线
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const p = 1 - ratio;
+    ctx.strokeStyle = '#7DD3FC';
+    ctx.lineWidth = 2.6 * ratio + 0.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, 26 + p * 210, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#A78BFA';
+    ctx.lineWidth = 1.6 * ratio + 0.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 14 + p * 150, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 1.5 * ratio + 0.4;
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI + p * 0.35;
+      const d = 50 + p * 180;
+      ctx.beginPath();
+      ctx.moveTo(-Math.cos(a) * d, -Math.sin(a) * d * 0.65);
+      ctx.lineTo(Math.cos(a) * d, Math.sin(a) * d * 0.65);
+      ctx.stroke();
+    }
   } else if (e.kind === 'catClawStrike') {
     // 泷泽 辰：巨型猫爪落击 + 双层地面冲击波 + 四道高对比度裂爪痕
     ctx.translate(e.x, e.y - e.z);

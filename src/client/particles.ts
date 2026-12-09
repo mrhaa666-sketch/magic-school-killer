@@ -2704,3 +2704,219 @@ export function emitHuihuikuGuardLeaves(x: number, y: number, dir: number): void
     });
   }
 }
+
+// ============================================================
+// 晓月鴣糸（gumi）专属粒子系统：重剑拖地擦火 + 宿傩式空间斩碎裂光屑与黑紫断层残粒
+// ============================================================
+export const GUMI_WHITE = '#F8FAFC';
+export const GUMI_ICE = '#7DD3FC';
+export const GUMI_VIOLET = '#A78BFA';
+export const GUMI_RIFT = '#1E1B4B';
+export const GUMI_SPARK = '#FDE68A';
+
+const GUMI_SHARD_PALETTE = [GUMI_WHITE, GUMI_ICE, GUMI_VIOLET, '#C4B5FD', GUMI_RIFT];
+const pickGumiShard = (): string =>
+  GUMI_SHARD_PALETTE[(Math.random() * GUMI_SHARD_PALETTE.length) | 0];
+
+/** 单手拖行重剑时剑尖擦地迸发的金属火星与冰蓝微屑。 */
+export function emitGumiSwordDragSparks(x: number, y: number, dir: number, fast = false): void {
+  const count = fast ? 3 : 1;
+  for (let i = 0; i < count; i++) {
+    const isIce = Math.random() < 0.45;
+    spawn({
+      shape: 'streak',
+      x: x + rand(-4, 4),
+      y: y + rand(-2, 2),
+      vx: -dir * rand(fast ? 3.5 : 1.8, fast ? 7.8 : 4.2) + rand(-0.8, 0.8),
+      vy: rand(-3.6, -1.0),
+      gravity: 0.19,
+      drag: 0.93,
+      life: rand(9, 16),
+      size0: rand(fast ? 7 : 4.5, fast ? 12 : 8),
+      size1: 1,
+      color: isIce ? GUMI_ICE : Math.random() < 0.55 ? GUMI_WHITE : GUMI_SPARK,
+      alpha: 0.88,
+    });
+  }
+  if (fast || Math.random() < 0.35) {
+    spawn({
+      shape: 'mist',
+      x: x + rand(-6, 6),
+      y: y + rand(-2, 2),
+      vx: -dir * rand(0.8, 2.2),
+      vy: rand(-0.9, -0.2),
+      gravity: -0.01,
+      drag: 0.95,
+      life: rand(12, 20),
+      size0: rand(5, 9),
+      size1: rand(11, 16),
+      color: '#CBD5E1',
+      alpha: 0.24,
+    });
+  }
+}
+
+/** 重剑近战挥砍/下劈/砸地的沉重火星、碎石与冰蓝斩压。 */
+export function emitGumiHeavySlash(
+  x: number,
+  y: number,
+  dir: number,
+  mode: 'up' | 'down' | 'sweep' | 'slam',
+): void {
+  const n = mode === 'slam' ? 16 : mode === 'down' ? 12 : 9;
+  for (let i = 0; i < n; i++) {
+    const ang =
+      mode === 'up'
+        ? (dir > 0 ? -0.9 : Math.PI + 0.9) + rand(-0.55, 0.55)
+        : mode === 'down' || mode === 'slam'
+          ? rand(-Math.PI, 0)
+          : (dir > 0 ? 0 : Math.PI) + rand(-0.42, 0.42);
+    const spd = rand(mode === 'slam' ? 4.5 : 3.2, mode === 'slam' ? 11.5 : 8.5);
+    const isRift = i % 4 === 0;
+    spawn({
+      shape: i % 3 === 0 ? 'shard' : 'streak',
+      x: x + rand(-12, 12),
+      y: y + rand(-14, 10),
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd - (mode === 'slam' ? 1.8 : 0.4),
+      gravity: mode === 'slam' || mode === 'down' ? 0.22 : 0.08,
+      drag: 0.92,
+      life: rand(12, 22),
+      size0: rand(5, 12),
+      size1: 1,
+      color: isRift ? GUMI_RIFT : i % 2 === 0 ? GUMI_ICE : GUMI_WHITE,
+      alpha: 0.92,
+      rot: ang,
+      spin: rand(-0.22, 0.22),
+    });
+  }
+  if (mode === 'down' || mode === 'slam') {
+    spawn({
+      shape: 'ring',
+      x,
+      y,
+      life: mode === 'slam' ? 18 : 13,
+      size0: 14,
+      size1: mode === 'slam' ? 92 : 58,
+      color: mode === 'slam' ? GUMI_VIOLET : GUMI_ICE,
+      alpha: 0.72,
+      ringAspect: 0.34,
+    });
+  }
+}
+
+/** 宿傩式空间斩瞬间切裂：极细冷白切屑 + 黑紫空间断层碎片 + 冰蓝银紫光屑。 */
+export function emitGumiSpatialCut(x: number, y: number, angle = 0, strong = false): void {
+  const count = strong ? 14 : 8;
+  for (let i = 0; i < count; i++) {
+    const along = i % 2 === 0;
+    const a = along
+      ? angle + (Math.random() < 0.5 ? 0 : Math.PI) + rand(-0.14, 0.14)
+      : angle + Math.PI * 0.5 + rand(-0.8, 0.8);
+    const spd = along ? rand(4.5, strong ? 12.5 : 9.2) : rand(1.6, strong ? 5.6 : 3.8);
+    const shape: ParticleShape = i % 3 === 0 ? 'diamond' : i % 2 === 0 ? 'streak' : 'shard';
+    spawn({
+      shape,
+      x: x + rand(-10, 10),
+      y: y + rand(-10, 10),
+      vx: Math.cos(a) * spd,
+      vy: Math.sin(a) * spd,
+      gravity: 0.015,
+      drag: 0.9,
+      life: rand(10, strong ? 22 : 16),
+      size0: shape === 'streak' ? rand(9, strong ? 18 : 14) : rand(3.2, strong ? 6.8 : 5.0),
+      size1: 0.6,
+      color: i % 4 === 0 ? GUMI_RIFT : pickGumiShard(),
+      alpha: i % 4 === 0 ? 0.94 : 0.88,
+      rot: a,
+      spin: rand(-0.26, 0.26),
+    });
+  }
+}
+
+/** 飞行空间斩尾迹的极细银紫/冰蓝碎裂光屑。 */
+export function emitGumiSpatialTrail(x: number, y: number, vx: number, vy: number): void {
+  if (Math.random() > 0.6) return;
+  spawn({
+    shape: Math.random() < 0.5 ? 'diamond' : 'streak',
+    x: x + rand(-8, 8),
+    y: y + rand(-8, 8),
+    vx: -vx * 0.12 + rand(-0.8, 0.8),
+    vy: -vy * 0.12 + rand(-0.8, 0.8),
+    gravity: 0,
+    drag: 0.91,
+    life: rand(8, 14),
+    size0: rand(3.0, 6.2),
+    size1: 0.4,
+    color: Math.random() < 0.35 ? GUMI_RIFT : Math.random() < 0.65 ? GUMI_ICE : GUMI_VIOLET,
+    alpha: 0.82,
+    rot: Math.atan2(vy, vx),
+    spin: rand(-0.2, 0.2),
+  });
+}
+
+/** 领域展开·千系裂空 / 3 技合围裂空的冷冽爆发与空间碎屑。 */
+export function emitGumiDomainBurst(x: number, y: number): void {
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 24,
+    size0: 18,
+    size1: 165,
+    color: GUMI_ICE,
+    alpha: 0.85,
+  });
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 20,
+    size0: 10,
+    size1: 120,
+    color: GUMI_VIOLET,
+    alpha: 0.78,
+  });
+  for (let i = 0; i < 22; i++) {
+    const a = (i / 22) * Math.PI * 2 + rand(-0.1, 0.1);
+    const spd = rand(4.5, 13.0);
+    spawn({
+      shape: i % 2 === 0 ? 'streak' : 'diamond',
+      x,
+      y,
+      vx: Math.cos(a) * spd,
+      vy: Math.sin(a) * spd,
+      gravity: 0.01,
+      drag: 0.92,
+      life: rand(16, 28),
+      size0: i % 2 === 0 ? rand(12, 22) : rand(4, 7.5),
+      size1: 0.8,
+      color: i % 4 === 0 ? GUMI_RIFT : pickGumiShard(),
+      alpha: 0.92,
+      rot: a,
+      spin: rand(-0.25, 0.25),
+    });
+  }
+}
+
+/** 领域展开·千系裂空期间全图漂浮的细长银紫/冰蓝空间尘屑。 */
+export function emitGumiDomainAmbient(): void {
+  const x = rand(60, 1220);
+  const y = rand(140, 650);
+  spawn({
+    shape: Math.random() < 0.6 ? 'diamond' : 'streak',
+    x,
+    y,
+    vx: rand(-0.9, 0.9),
+    vy: rand(-1.4, -0.3),
+    gravity: 0,
+    drag: 0.98,
+    life: rand(22, 40),
+    size0: rand(2.5, 5.5),
+    size1: 0.5,
+    color: Math.random() < 0.5 ? GUMI_ICE : GUMI_VIOLET,
+    alpha: 0.62,
+    rot: rand(0, Math.PI),
+    spin: rand(-0.12, 0.12),
+  });
+}
