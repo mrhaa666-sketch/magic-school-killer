@@ -229,7 +229,6 @@ export class GameUIController {
     const fallbackEl = document.getElementById(`${prefix}Fallback`)!;
     const glyphEl = document.getElementById(`${prefix}Glyph`)!;
     const nameEl = document.getElementById(`${prefix}Name`)!;
-    const tagEl = document.getElementById(`${prefix}Tag`)!;
     const statsEl = document.getElementById(`${prefix}Stats`)!;
     const skillsEl = document.getElementById(`${prefix}Skills`)!;
 
@@ -240,19 +239,16 @@ export class GameUIController {
     this.bindPortraitImage(imgEl, fallbackEl, char.id);
 
     nameEl.textContent = char.name;
-    tagEl.textContent = char.roleTag;
     const guardMax = char.baseGuardGauge ?? 100;
     const noGuard = Boolean(char.cannotGuard) || guardMax <= 0;
     statsEl.innerHTML = noGuard
       ? `
       <span class="cs-stat-pill">HP <strong>${char.maxHp}</strong></span>
-      <span class="cs-stat-pill">格挡 <strong>无格挡</strong></span>
-      <span class="cs-stat-pill">普攻 <strong>全冲刺50%回能</strong></span>
+      <span class="cs-stat-pill">护盾 <strong>无格挡</strong></span>
     `
       : `
       <span class="cs-stat-pill">HP <strong>${char.maxHp}</strong></span>
       <span class="cs-stat-pill">护盾 <strong>${guardMax}</strong></span>
-      <span class="cs-stat-pill">完挡接 <strong>${char.perfectGuardComboStep}A</strong></span>
     `;
 
     const skillBadges = [
@@ -325,7 +321,6 @@ export class GameUIController {
     const fallbackEl = document.getElementById('onlinePortraitFallback');
     const glyphEl = document.getElementById('onlinePortraitGlyph');
     const nameEl = document.getElementById('onlineCharName');
-    const tagEl = document.getElementById('onlineCharTag');
     const statsEl = document.getElementById('onlineCharStats');
 
     if (glowEl) {
@@ -338,20 +333,17 @@ export class GameUIController {
       this.bindPortraitImage(imgEl, fallbackEl, char.id);
     }
     if (nameEl) nameEl.textContent = char.name;
-    if (tagEl) tagEl.textContent = char.roleTag;
     if (statsEl) {
       const guardMax = char.baseGuardGauge ?? 100;
       const noGuard = Boolean(char.cannotGuard) || guardMax <= 0;
       statsEl.innerHTML = noGuard
         ? `
         <span class="cs-stat-pill">HP <strong>${char.maxHp}</strong></span>
-        <span class="cs-stat-pill">格挡 <strong>无格挡</strong></span>
-        <span class="cs-stat-pill">普攻 <strong>全冲刺50%回能</strong></span>
+        <span class="cs-stat-pill">护盾 <strong>无格挡</strong></span>
       `
         : `
         <span class="cs-stat-pill">HP <strong>${char.maxHp}</strong></span>
         <span class="cs-stat-pill">护盾 <strong>${guardMax}</strong></span>
-        <span class="cs-stat-pill">完挡接 <strong>${char.perfectGuardComboStep}A</strong></span>
       `;
     }
 

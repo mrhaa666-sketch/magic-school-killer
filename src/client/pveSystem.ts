@@ -267,7 +267,6 @@ export class PveProgressionSystem {
     const fallbackEl = document.getElementById('dungeonPortraitFallback');
     const glyphEl = document.getElementById('dungeonPortraitGlyph');
     const nameEl = document.getElementById('dungeonCharName');
-    const tagEl = document.getElementById('dungeonCharTag');
     const statsEl = document.getElementById('dungeonCharStats');
 
     if (glowEl) {
@@ -280,14 +279,15 @@ export class PveProgressionSystem {
       this.bindPortrait(imgEl, fallbackEl, selectedChar.id);
     }
     if (nameEl) nameEl.textContent = selectedChar.name;
-    if (tagEl) tagEl.textContent = selectedChar.roleTag;
     if (statsEl) {
       const b = this.getCurrentPveBonuses();
       const hpMax = Math.round(selectedChar.maxHp * b.maxHpMult) + b.maxHpFlat;
-      const guardMax = Math.round((selectedChar.baseGuardGauge ?? 100) * b.guardMult) + b.guardFlat;
+      const baseGuard = selectedChar.baseGuardGauge ?? 100;
+      const noGuard = Boolean(selectedChar.cannotGuard) || baseGuard <= 0;
+      const guardMax = Math.round(baseGuard * b.guardMult) + b.guardFlat;
       statsEl.innerHTML = `
         <span class="cs-stat-pill">HP <strong>${hpMax}</strong></span>
-        <span class="cs-stat-pill">护盾 <strong>${guardMax}</strong></span>
+        <span class="cs-stat-pill">护盾 <strong>${noGuard ? '无格挡' : guardMax}</strong></span>
         <span class="cs-stat-pill">攻击 <strong>+${Math.round((b.atkMult - 1) * 100)}%</strong></span>
       `;
     }
@@ -335,7 +335,7 @@ export class PveProgressionSystem {
         <div class="dungeon-title">${dungeon.name}</div>
         <div class="dungeon-sub">${dungeon.subtitle}</div>
         <div class="dungeon-meta">
-          <span>首领：${bossName} (${dungeon.bossHpMultiplier}x HP)</span>
+          <span>首领：${bossName}</span>
           <span>奖励：+${dungeon.rewardExp} EXP · 掉落 ${dungeon.dropCount} 件装备</span>
         </div>
       `;

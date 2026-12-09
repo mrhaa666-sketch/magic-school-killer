@@ -3567,6 +3567,340 @@ body.touch-active.in-battle .touch-layer .joystick-zone {
 }
 
 /* ================================================================
+   UI 精简与现代二次元通透质感升级（视觉主导 · 立绘与海报优先）
+   ================================================================ */
+
+/* 1. 标题页：保留校园夕阳明快底色，削弱粗黑描边与硬块阴影 */
+#titleScreen .title-ribbon {
+  background: rgba(15, 23, 42, 0.72);
+  color: #fef08a;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  transform: none;
+  letter-spacing: 3px;
+  padding: 6px 20px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.24);
+}
+
+#titleScreen .hero-logo-cn {
+  -webkit-text-stroke: 1.2px rgba(15, 23, 42, 0.72);
+  letter-spacing: 6px;
+  text-shadow:
+    0 6px 24px rgba(15, 23, 42, 0.36),
+    0 2px 6px rgba(15, 23, 42, 0.28);
+  transform: skewX(-4deg);
+}
+
+#titleScreen .hero-logo-en {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  letter-spacing: 6px;
+  padding: 5px 22px;
+}
+
+#titleScreen .hero-tagline {
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  letter-spacing: 2px;
+  padding: 6px 20px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+}
+
+#titleScreen .press-start-btn {
+  border: 1.5px solid rgba(255, 255, 255, 0.65);
+  border-radius: 14px;
+  background: linear-gradient(135deg, #f97316 0%, #fb7185 52%, #f59e0b 100%);
+  transform: skewX(-6deg);
+  box-shadow:
+    0 14px 36px rgba(249, 115, 22, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  animation: none;
+}
+
+#titleScreen .press-start-btn:hover {
+  transform: skewX(-6deg) translateY(-3px) scale(1.025);
+  box-shadow:
+    0 20px 44px rgba(249, 115, 22, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+#titleScreen .press-start-btn:active {
+  transform: skewX(-6deg) translateY(1px) scale(0.99);
+  box-shadow: 0 8px 20px rgba(249, 115, 22, 0.36);
+}
+
+#titleScreen .press-start-text {
+  transform: skewX(6deg);
+  text-shadow: 0 2px 10px rgba(15, 23, 42, 0.32);
+}
+
+#titleScreen .press-start-sub {
+  transform: skewX(6deg);
+  color: rgba(255, 255, 255, 0.88);
+}
+
+#titleScreen .hero-key-hint {
+  background: rgba(15, 23, 42, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #f8fafc;
+  font-weight: 600;
+  padding: 5px 16px;
+}
+
+#titleScreen .title-ver {
+  background: transparent;
+  border: none;
+  padding: 0 6px;
+  color: rgba(226, 232, 240, 0.85);
+}
+
+/* 2. 模式选择大厅：海报主体主导、克制留白、通透角标 */
+#homeScreen .hub-shell {
+  padding: 18px 28px 22px;
+  gap: 18px;
+}
+
+#homeScreen .hub-grid {
+  gap: 18px;
+}
+
+#homeScreen .poster-card {
+  padding: 20px 22px 24px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-top-width: 3px;
+  border-radius: 22px;
+  box-shadow: 0 16px 38px rgba(2, 6, 23, 0.38);
+}
+
+#homeScreen .poster-card.poster-story {
+  background-image:
+    linear-gradient(180deg, rgba(15, 23, 42, 0.04) 0%, rgba(15, 23, 42, 0.14) 56%, rgba(9, 13, 28, 0.82) 84%, rgba(9, 13, 28, 0.94) 100%),
+    url('/posters/mode_story.jpg');
+}
+
+#homeScreen .poster-card.poster-dungeon {
+  background-image:
+    linear-gradient(180deg, rgba(15, 23, 42, 0.05) 0%, rgba(15, 23, 42, 0.16) 56%, rgba(9, 13, 28, 0.82) 84%, rgba(9, 13, 28, 0.94) 100%),
+    url('/posters/mode_dungeon.jpg');
+}
+
+#homeScreen .poster-card.poster-trial {
+  background-image:
+    linear-gradient(180deg, rgba(15, 23, 42, 0.04) 0%, rgba(15, 23, 42, 0.14) 56%, rgba(9, 13, 28, 0.82) 84%, rgba(9, 13, 28, 0.94) 100%),
+    url('/posters/mode_trial.jpg');
+}
+
+#homeScreen .poster-card.poster-pvp {
+  background-image:
+    linear-gradient(180deg, rgba(15, 23, 42, 0.04) 0%, rgba(15, 23, 42, 0.14) 56%, rgba(9, 13, 28, 0.82) 84%, rgba(9, 13, 28, 0.94) 100%),
+    url('/posters/mode_pvp.jpg');
+}
+
+#homeScreen .poster-badge {
+  background: rgba(15, 23, 42, 0.58);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  padding: 4px 12px;
+}
+
+#homeScreen .poster-bg-num {
+  font-size: 84px;
+  top: 2px;
+  right: 12px;
+  color: rgba(255, 255, 255, 0.1);
+}
+
+#homeScreen .poster-body {
+  margin-top: auto;
+  margin-bottom: 16px;
+}
+
+#homeScreen .poster-kicker {
+  font-size: 10.5px;
+  letter-spacing: 2.6px;
+  color: rgba(226, 232, 240, 0.78);
+  margin-bottom: 6px;
+}
+
+#homeScreen .poster-title {
+  font-size: 32px;
+  letter-spacing: 2px;
+  margin-bottom: 0;
+  text-shadow: 0 4px 18px rgba(2, 6, 23, 0.65);
+}
+
+#homeScreen .poster-cta {
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-size: 12px;
+  letter-spacing: 1px;
+  padding: 7px 16px;
+  box-shadow: none;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+#homeScreen .poster-card:hover .poster-cta {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.6);
+  transform: translateX(3px);
+}
+
+/* 3. 双人立绘选人界面 (#cpuScreen)：收窄信息叠层、把舞台让给角色立绘 */
+#cpuScreen .cs-portrait-img {
+  height: 102%;
+  max-width: 72%;
+}
+
+#cpuScreen .cs-fighter-info {
+  width: 50%;
+  padding: 22px 24px;
+  gap: 9px;
+  background: linear-gradient(90deg, rgba(9, 13, 28, 0.82) 0%, rgba(9, 13, 28, 0.42) 70%, transparent 100%);
+}
+
+#cpuScreen .cs-fighter-side.side-p2 .cs-fighter-info {
+  background: linear-gradient(270deg, rgba(9, 13, 28, 0.82) 0%, rgba(9, 13, 28, 0.42) 70%, transparent 100%);
+}
+
+#cpuScreen .cs-fighter-name {
+  font-size: 34px;
+  letter-spacing: 1px;
+}
+
+.cs-fighter-stats {
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.cs-stat-pill {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  font-size: 11.5px;
+  color: rgba(226, 232, 240, 0.85);
+}
+
+.cs-stat-pill strong {
+  color: #fde68a;
+  margin-left: 3px;
+}
+
+.cs-fighter-skills {
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.cs-skill-chip {
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  font-size: 11px;
+  color: rgba(241, 245, 249, 0.92);
+}
+
+.cs-skill-chip b {
+  color: #7dd3fc;
+  font-weight: 800;
+  margin-right: 4px;
+}
+
+.cs-skill-chip.domain {
+  border-color: rgba(244, 182, 194, 0.48);
+  background: rgba(80, 22, 62, 0.5);
+}
+
+/* 4. 单人立绘选人 (#onlineScreen / #dungeonScreen) 与副本/装备库精简排版 */
+.solo-portrait-img {
+  height: 100%;
+  max-width: 96%;
+}
+
+.solo-char-overlay {
+  padding: 20px 20px 16px;
+  gap: 7px;
+  background: linear-gradient(180deg, transparent 0%, rgba(9, 13, 28, 0.62) 45%, rgba(9, 13, 28, 0.9) 100%);
+}
+
+.solo-char-name {
+  font-size: 28px;
+  letter-spacing: 1px;
+}
+
+#dungeonScreen .dungeon-grid {
+  gap: 14px;
+  align-content: stretch;
+}
+
+#dungeonScreen .dungeon-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 18px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(145deg, rgba(15, 23, 42, 0.82), rgba(30, 41, 59, 0.72));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+#dungeonScreen .dungeon-meta {
+  margin-top: 12px;
+  padding-top: 10px;
+}
+
+#onlineScreen .online-grid.vertical {
+  justify-content: center;
+  gap: 14px;
+}
+
+#onlineScreen .online-box {
+  padding: 20px 22px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.equip-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.equip-scope-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: #bae6fd;
+  background: rgba(14, 165, 233, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+/* ================================================================
    手机横屏专项适配（适配 360px~540px 视口高度，覆盖标题/大厅/选角/战斗）
    ================================================================ */
 @media (max-height: 540px), (max-width: 960px) and (orientation: landscape) {
@@ -3627,7 +3961,7 @@ body.touch-active.in-battle .touch-layer .joystick-zone {
     min-width: 210px;
     min-height: 48px;
     padding: 8px 30px;
-    border-width: 3px;
+    border-width: 1.5px;
     box-shadow: 6px 6px 0 var(--ink);
   }
 
@@ -3899,7 +4233,7 @@ body.touch-active.in-battle .touch-layer .joystick-zone {
   }
 
   #cpuScreen .cs-fighter-info {
-    width: 68%;
+    width: 58%;
     padding: 7px 10px;
     gap: 3px;
   }

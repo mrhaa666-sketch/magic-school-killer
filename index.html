@@ -125,52 +125,44 @@
             <div class="hub-grid">
               <button id="enterStoryBtn" type="button" class="poster-card poster-story">
                 <div class="poster-bg-num" aria-hidden="true">01</div>
-                <div class="poster-badge">PVE 主线 · 可带装备</div>
+                <div class="poster-badge">剧情</div>
                 <div class="poster-body">
                   <div class="poster-kicker">STORY CAMPAIGN</div>
                   <h2 class="poster-title">剧情模式</h2>
-                  <p class="poster-desc">章节演出与剧情 Boss 战，可携带副本装备与 2 瓶药剂，获胜得经验。</p>
                 </div>
                 <div class="poster-cta">进入章节 →</div>
               </button>
 
               <button id="enterDungeonBtn" type="button" class="poster-card poster-dungeon">
                 <div class="poster-bg-num" aria-hidden="true">02</div>
-                <div class="poster-badge">PVE 刷装 · 经验</div>
+                <div class="poster-badge">副本</div>
                 <div class="poster-body">
                   <div class="poster-kicker">DUNGEON RAID</div>
                   <h2 class="poster-title">副本挑战</h2>
-                  <p class="poster-desc">4 档阶梯弹幕首领副本，通关必得经验并掉落精良 / 史诗 / 传说装备。</p>
                 </div>
                 <div class="poster-cta">选择副本 →</div>
               </button>
 
               <button id="enterCpuBtn" type="button" class="poster-card poster-trial">
                 <div class="poster-bg-num" aria-hidden="true">03</div>
-                <div class="poster-badge">自由试炼 / 本地 PVP</div>
+                <div class="poster-badge">自由</div>
                 <div class="poster-body">
                   <div class="poster-kicker">FREE TRIAL &amp; LOCAL</div>
                   <h2 class="poster-title">自由对战</h2>
-                  <p class="poster-desc">Boss 试炼、普通人机、AI 斗蛐蛐、木桩练习或本地双人 PVP（禁用装备）。</p>
                 </div>
                 <div class="poster-cta">进入备战 →</div>
               </button>
 
               <button id="enterOnlineBtn" type="button" class="poster-card poster-pvp">
                 <div class="poster-bg-num" aria-hidden="true">04</div>
-                <div class="poster-badge">PVP 联机 · 禁装备</div>
+                <div class="poster-badge">联机</div>
                 <div class="poster-body">
                   <div class="poster-kicker">ONLINE PVP ARENA</div>
                   <h2 class="poster-title">在线对战</h2>
-                  <p class="poster-desc">公平 PVP 禁用装备，实时匹配或房间码切磋，获胜同样获得账号经验。</p>
                 </div>
                 <div class="poster-cta">进入大厅 →</div>
               </button>
             </div>
-
-            <footer class="hub-footer">
-              <span>副本装备可带入剧情与所有 PVE 模式；PVP 模式自动禁用装备。副本 / 剧情 / 在线胜场均可获得经验升级！</span>
-            </footer>
           </div>
         </section>
 
@@ -219,7 +211,6 @@
                 <div class="cs-fighter-info">
                   <div class="cs-side-badge p1">1P · PLAYER</div>
                   <div id="csP1Name" class="cs-fighter-name">南城 北笙</div>
-                  <div id="csP1Tag" class="cs-fighter-tag">角色定位</div>
                   <div id="csP1Stats" class="cs-fighter-stats"></div>
                   <div id="csP1Skills" class="cs-fighter-skills"></div>
                 </div>
@@ -245,7 +236,6 @@
                 <div class="cs-fighter-info">
                   <div class="cs-side-badge p2">2P · OPPONENT</div>
                   <div id="csP2Name" class="cs-fighter-name">月城 恬溪</div>
-                  <div id="csP2Tag" class="cs-fighter-tag">角色定位</div>
                   <div id="csP2Stats" class="cs-fighter-stats"></div>
                   <div id="csP2Skills" class="cs-fighter-skills"></div>
                 </div>
@@ -276,7 +266,7 @@
               <div class="cs-top-left">
                 <button type="button" class="cs-back-btn" data-nav="home">← 返回大厅</button>
                 <div class="cs-title-group">
-                  <span class="cs-kicker">ONLINE PVP ARENA · 公平禁装</span>
+                  <span class="cs-kicker">ONLINE PVP ARENA</span>
                   <h2>在线对战大厅</h2>
                 </div>
               </div>
@@ -299,7 +289,6 @@
                   <div class="solo-char-overlay">
                     <div class="cs-side-badge p1">MY FIGHTER</div>
                     <div id="onlineCharName" class="solo-char-name">南城 北笙</div>
-                    <div id="onlineCharTag" class="cs-fighter-tag">角色定位</div>
                     <div id="onlineCharStats" class="cs-fighter-stats"></div>
                   </div>
                 </div>
@@ -317,7 +306,6 @@
                       </div>
                       <button id="quickMatchBtn" type="button" class="action-cta blue">开始匹配</button>
                     </div>
-                    <p>自动匹配当前在线的对手，使用左侧选中的角色进行公平 1v1 决斗。</p>
                   </div>
 
                   <div class="online-box">
@@ -364,7 +352,7 @@
               <div class="cs-top-left">
                 <button type="button" class="cs-back-btn" data-nav="home">← 返回大厅</button>
                 <div class="cs-title-group">
-                  <span class="cs-kicker">DUNGEON RAID · PVE 刷装与经验</span>
+                  <span class="cs-kicker">DUNGEON RAID</span>
                   <h2>副本挑战</h2>
                 </div>
               </div>
@@ -386,7 +374,6 @@
                   <div class="solo-char-overlay">
                     <div class="cs-side-badge p1">PVE 出战角色</div>
                     <div id="dungeonCharName" class="solo-char-name">南城 北笙</div>
-                    <div id="dungeonCharTag" class="cs-fighter-tag">角色定位</div>
                     <div id="dungeonCharStats" class="cs-fighter-stats"></div>
                   </div>
                 </div>
@@ -396,7 +383,6 @@
               <!-- 右侧：4 档副本卡片 -->
               <div class="solo-content-pane">
                 <div id="dungeonGrid" class="dungeon-grid"></div>
-                <div class="solo-footer-hint">副本内自带回血/能量药剂各 2 次；掉落装备自动入库，并可带入剧情模式使用</div>
               </div>
             </div>
           </div>
@@ -408,13 +394,12 @@
             <div class="panel-header">
               <div>
                 <span class="panel-kicker">EQUIPMENT &amp; LEVEL</span>
-                <h2>装备库与 PVE 属性面板</h2>
+                <div class="equip-title-row">
+                  <h2>装备库与 PVE 属性面板</h2>
+                  <span class="equip-scope-badge">仅 PVE 生效</span>
+                </div>
               </div>
               <button type="button" class="back-btn" data-nav="home">← 返回大厅</button>
-            </div>
-
-            <div class="equip-rule-banner">
-              当前装备与等级加成在 <strong>副本 / 剧情 / PVE 试炼</strong> 生效；<strong>本地与在线 PVP 模式自动禁用装备</strong>。
             </div>
 
             <div id="equipStatsSummary" class="equip-stats-summary"></div>
@@ -441,9 +426,6 @@
               </div>
             </div>
             <div id="storyChapterList" class="story-chapter-grid"></div>
-            <div class="panel-footer">
-              <div class="footer-hint">剧情对战中可使用回血药剂（键位 1）与能量药剂（键位 2），每场各 2 次</div>
-            </div>
           </div>
         </section>
 
