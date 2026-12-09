@@ -3355,12 +3355,71 @@ function updateFighter(
   f.y = clamp(f.y + f.vy, ARENA_MIN_Y, ARENA_MAX_Y);
   if (f.z < 0) f.z = 0;
 
-  // 芸香专属：全程 360° 滚球翻滚角度推进（移动/冲刺/弹跳/四壁弹射自动滚转）
+  // 芸香专属：全程 360° 滚球翻滚角度推进 + 移动接触伤害判定
   if (f.config.visualStyle === 'yunxiang') {
     const moveSpd = Math.hypot(f.vx, f.vy * 1.3);
     if (moveSpd > 0.35) {
       const dir = f.vx !== 0 ? Math.sign(f.vx) : f.facing;
       f.rollAngle += dir * moveSpd * 0.042;
+    }
+
+    // 只要芸香正在主动移动（滚地/闪避/空中前滚）且接触到对手，立即触发滚撞伤害判定（带 0.4s 冷却防粘身秒杀）
+    if (
+      state.winner === null &&
+      f.catHiddenFrames <= 0 &&
+      (f.state === 'move' || f.state === 'jump') &&
+      moveSpd > 1.2 &&
+      f.catHitTargetCooldown <= 0
+    ) {
+      const opp = state.fighters[f.id === 0 ? 1 : 0];
+      if (
+        opp.state !== 'ko' &&
+        Math.abs(opp.x - f.x) <= 50 &&
+        Math.abs(opp.y - f.y) <= 38 &&
+        Math.abs(opp.z - f.z) <= 68
+      ) {
+        const rollContactMove: SkillMove = {
+          id: 'atk1',
+          name: '翻滚撞击',
+          totalFrames: 1,
+          activeStart: 0,
+          activeEnd: 1,
+          cancelStart: 1,
+          hitboxOffsetX: 0,
+          hitboxOffsetZ: 0,
+          hitboxW: 0,
+          hitboxH: 0,
+          depthY: 38,
+          damage: 20,
+          knockbackX: 4.2,
+          launchZ: 0,
+          hitstun: 0,
+          hitstop: 1,
+          protectionGain: 2,
+          energyGainMultiplier: 0,
+          flatEnergyGain: 0,
+          energyCost: 0,
+          cooldownFrames: 0,
+          canHitGround: true,
+          noStun: true,
+          shake: 2.2,
+        };
+        const hit = applyHit(
+          state,
+          f,
+          opp,
+          rollContactMove,
+          (f.x + opp.x) * 0.5,
+          opp.y,
+          opp.z + 36,
+          f.x,
+        );
+        if (hit) {
+          f.catHitTargetCooldown = 24; // 0.4s 冷却防每帧贴脸瞬秒
+          f.catSquashType = 'wallX';
+          f.catSquashFrames = 6;
+        }
+      }
     }
   }
 }
