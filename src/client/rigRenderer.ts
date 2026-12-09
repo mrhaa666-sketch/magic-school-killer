@@ -1020,6 +1020,21 @@ function enhanceGumiPose(p: RigPose, f: Fighter, state: GameState): RigPose {
   return q;
 }
 
+function enhanceYunxiangPose(p: RigPose, f: Fighter, state: GameState): RigPose {
+  // 芸香为非人形圆胖棕猫，姿态控制由 drawYunxiangFatCat 专属驱动；此处同步表情与呼吸偏移以保持统一管线
+  const q: RigPose = { ...p };
+  const gf = state.frame;
+  if (f.state === 'idle') {
+    q.rootY = Math.sin(gf * 0.14) * 2.5;
+    q.expression = 'calm';
+  } else if (f.state === 'attack') {
+    q.expression = f.currentSkill === 'skill2' ? 'hurt' : 'focused';
+  } else if (f.state === 'hitstun' || f.state === 'launched' || f.state === 'knockdown' || f.state === 'ko') {
+    q.expression = 'hurt';
+  }
+  return q;
+}
+
 function computePose(f: Fighter, state: GameState): RigPose {
   const raw = computePoseRaw(f, state);
   if (f.config.visualStyle === 'beisheng') return enhanceBeishengPose(raw, f, state);
@@ -1029,6 +1044,7 @@ function computePose(f: Fighter, state: GameState): RigPose {
   if (f.config.visualStyle === 'maomao') return enhanceMaomaoPose(raw, f, state);
   if (f.config.visualStyle === 'huihuiku') return enhanceHuihuikuPose(raw, f, state);
   if (f.config.visualStyle === 'gumi') return enhanceGumiPose(raw, f, state);
+  if (f.config.visualStyle === 'yunxiang') return enhanceYunxiangPose(raw, f, state);
   return raw;
 }
 
@@ -6816,11 +6832,380 @@ function drawMaomaoCombatVfx(
   }
 }
 
+/**
+ * 芸香（yunxiang）非人形专属绘制：圆滚滚很胖的棕猫
+ * - 360° 翻滚移动、Q 弹挤压拉伸（Squash & Stretch）、暖棕圆球身 + 奶油白大肚皮 + 深棕虎斑 + 粉嫩小耳与小肉垫
+ * - 随状态动态切换呆萌圆眼 / 超凶眯眯眼 / 高速弹射蚊香眼
+ */
+function drawYunxiangFatCat(
+  ctx: CanvasRenderingContext2D,
+  f: Fighter,
+  state: GameState,
+): void {
+  const frame = state.frame;
+
+  // 技能 3 本体爆炸后短暂隐身：只留极淡复原预告光晕，不绘制本体
+  if (f.catHiddenFrames > 0) {
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    const pulse = 0.22 + 0.14 * Math.sin(frame * 0.45);
+    ctx.strokeStyle = `rgba(251, 191, 36, ${pulse.toFixed(2)})`;
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 26, 12, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  const blinkAlpha = f.invincibleFrames > 0 && frame % 6 < 3 ? 0.48 : 1;
+  const R = 38; // 圆滚滚大胖猫半径
+  const isDashingAtk =
+    f.state === 'attack' &&
+    f.currentSkill !== null &&
+    (f.currentSkill.startsWith('atk') || f.currentSkill === 'airAtk');
+  const isBounceSlam = f.state === 'attack' && f.currentSkill === 'skill1';
+  const isRicochet = f.state === 'attack' && f.currentSkill === 'skill2' && f.catRicochetFrames > 0;
+  const isMoving = f.state === 'move' || f.dashFrames > 0;
+  const isHurt = f.state === 'hitstun' || f.state === 'launched' || f.state === 'knockdown' || f.state === 'ko';
+
+  // 1) 计算 Q 弹挤压拉伸（Squash & Stretch）与翻滚角
+  let scaleX = 1;
+  let scaleY = 1;
+  let roll = 0;
+
+  if (f.catSquashFrames > 0) {
+    const t = f.catSquashFrames / 12;
+    if (f.catSquashType === 'land') {
+      scaleX = 1 + t * 0.38;
+      scaleY = 1 - t * 0.34;
+    } else if (f.catSquashType === 'launch') {
+      scaleX = 1 - t * 0.22;
+      scaleY = 1 + t * 0.28;
+    } else if (f.catSquashType === 'wallX') {
+      scaleX = 1 - t * 0.3;
+      scaleY = 1 + t * 0.28;
+    } else if (f.catSquashType === 'wallY') {
+      scaleX = 1 + t * 0.28;
+      scaleY = 1 - t * 0.28;
+    }
+  } else if (isRicochet) {
+    const wob = Math.sin(frame * 0.9) * 0.08;
+    scaleX = 1.14 + wob;
+    scaleY = 0.88 - wob;
+    roll = f.rollAngle * f.facing * 2.2;
+  } else if (isDashingAtk) {
+    scaleX = 1.24;
+    scaleY = 0.82;
+    roll = f.rollAngle * f.facing * 1.45;
+  } else if (isBounceSlam) {
+    if (f.vz > 2) {
+      scaleX = 0.82;
+      scaleY = 1.22;
+    } else if (f.vz < -4) {
+      scaleX = 0.84;
+      scaleY = 1.2;
+    }
+    roll = f.rollAngle * f.facing;
+  } else if (isMoving) {
+    const wob = Math.sin(frame * 0.55) * 0.05;
+    scaleX = 1.06 + wob;
+    scaleY = 0.95 - wob;
+    roll = f.rollAngle * f.facing;
+  } else if (f.state === 'jump') {
+    scaleX = f.vz > 0 ? 0.88 : 1.08;
+    scaleY = f.vz > 0 ? 1.14 : 0.94;
+    roll = f.rollAngle * f.facing;
+  } else if (isHurt) {
+    scaleX = 1.12;
+    scaleY = 0.88;
+    roll = f.state === 'ko' ? Math.PI * 0.92 : Math.sin(frame * 0.8) * 0.28;
+  } else {
+    // 待机软萌呼吸起伏
+    const breath = Math.sin(frame * 0.12) * 0.045;
+    scaleX = 1 + breath;
+    scaleY = 1 - breath;
+  }
+
+  ctx.save();
+  ctx.globalAlpha = blinkAlpha;
+  // 圆心位于脚底上方 R 处
+  ctx.translate(f.x, f.y - f.z - R * scaleY + 4);
+  ctx.scale(f.facing, 1);
+
+  // 黄保 / 霸体底环
+  if (f.yellowProtected) {
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, 0, R + 12, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  if (f.superArmorFrames > 0) {
+    ctx.strokeStyle = '#FB923C';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, 0, R + 14, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // 技能 2 疯狂弹射高速残影光环（反弹增伤后变亮金橘）
+  if (isRicochet) {
+    const boosted = f.catRicochetBounces > 0;
+    ctx.save();
+    ctx.strokeStyle = boosted ? '#FBBF24' : '#E8C9A5';
+    ctx.lineWidth = boosted ? 4.5 : 3;
+    ctx.globalAlpha = 0.82;
+    ctx.beginPath();
+    ctx.arc(0, 0, R + 9 + Math.sin(frame * 0.7) * 3, 0, Math.PI * 2);
+    ctx.stroke();
+    if (boosted) {
+      ctx.strokeStyle = '#FB923C';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, R + 16, frame * 0.4, frame * 0.4 + Math.PI * 1.35);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 普攻纯冲刺：前方风压突破弧线 + 后方滚动残影
+  if (isDashingAtk && f.stateFrame >= 2 && f.stateFrame <= 13) {
+    ctx.save();
+    ctx.globalAlpha = 0.32;
+    ctx.fillStyle = '#8C5A3C';
+    ctx.beginPath();
+    ctx.ellipse(-26, 2, R * 0.95, R * 0.72, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.78;
+    ctx.strokeStyle = '#FEF3C7';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(14, 0, R + 6, -0.78, 0.78);
+    ctx.stroke();
+    ctx.strokeStyle = '#FBBF24';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(22, 0, R + 12, -0.55, 0.55);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 应用 Q 弹形变与 360° 翻滚
+  ctx.scale(scaleX, scaleY);
+  ctx.rotate(roll);
+
+  // 2) 短粗翘尾（带深棕环纹与奶油尾尖）
+  const tailWag = Math.sin(frame * 0.22) * 0.22;
+  ctx.save();
+  ctx.translate(-R * 0.76, R * 0.18);
+  ctx.rotate(-0.45 + tailWag);
+  ctx.fillStyle = '#8C5A3C';
+  ctx.strokeStyle = '#5A3622';
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.ellipse(-10, -4, 15, 8.5, -0.35, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // 尾巴深棕条纹 + 奶油尖
+  ctx.strokeStyle = '#5A3622';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(-10, -10);
+  ctx.lineTo(-7, 2);
+  ctx.stroke();
+  ctx.fillStyle = '#E8C9A5';
+  ctx.beginPath();
+  ctx.arc(-20, -8, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 3) 一对圆润三角小猫耳（暖棕外耳 + 粉嫩内耳）
+  for (const side of [-1, 1] as const) {
+    ctx.fillStyle = '#8C5A3C';
+    ctx.strokeStyle = '#5A3622';
+    ctx.lineWidth = 2.8;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(side * 12, -R * 0.76);
+    ctx.lineTo(side * 28, -R * 1.18);
+    ctx.lineTo(side * 33, -R * 0.44);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#F4A5AE';
+    ctx.beginPath();
+    ctx.moveTo(side * 16, -R * 0.78);
+    ctx.lineTo(side * 26, -R * 1.03);
+    ctx.lineTo(side * 29, -R * 0.56);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 4) 暖棕色超级圆胖身体
+  const bodyGrad = ctx.createRadialGradient(-10, -14, 6, 0, 0, R + 4);
+  bodyGrad.addColorStop(0, '#A56D4B');
+  bodyGrad.addColorStop(0.62, '#8C5A3C');
+  bodyGrad.addColorStop(1, '#6F442B');
+  ctx.fillStyle = bodyGrad;
+  ctx.strokeStyle = '#5A3622';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.arc(0, 0, R, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // 5) 饱满奶油白大肚皮与圆润腮帮
+  ctx.fillStyle = '#E8C9A5';
+  ctx.beginPath();
+  ctx.ellipse(4, 11, R * 0.64, R * 0.56, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // 顶光小高光（动漫圆润质感）
+  ctx.fillStyle = 'rgba(255, 248, 236, 0.26)';
+  ctx.beginPath();
+  ctx.ellipse(-10, -20, 12, 6, -0.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 6) 头顶三道 & 侧面深棕虎斑条纹
+  ctx.strokeStyle = '#5A3622';
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  // 头顶三道
+  ctx.moveTo(3, -R + 3);
+  ctx.lineTo(3, -R + 14);
+  ctx.moveTo(-6, -R + 5);
+  ctx.lineTo(-3, -R + 14);
+  ctx.moveTo(12, -R + 5);
+  ctx.lineTo(9, -R + 14);
+  // 背部两道
+  ctx.moveTo(-R + 5, -4);
+  ctx.lineTo(-R + 15, -1);
+  ctx.moveTo(-R + 4, 7);
+  ctx.lineTo(-R + 14, 9);
+  ctx.stroke();
+
+  // 7) 脸部表情（朝向右侧略偏前，更有 2.5D 立体感）
+  const fx = 8;
+  const fy = -6;
+  // 粉嫩腮红
+  ctx.fillStyle = 'rgba(244, 165, 174, 0.72)';
+  ctx.beginPath();
+  ctx.ellipse(fx - 14, fy + 8, 6.2, 3.6, 0, 0, Math.PI * 2);
+  ctx.ellipse(fx + 14, fy + 8, 6.2, 3.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 眼睛：高速弹射/受击 -> 爆笑蚊香眼；冲刺/砸人 -> 超凶 > < 眯眯眼；平常 -> 呆萌水灵大圆眼
+  if (isRicochet || isHurt) {
+    ctx.strokeStyle = '#2B1810';
+    ctx.lineWidth = 2.2;
+    for (const ex of [fx - 10, fx + 10]) {
+      ctx.beginPath();
+      for (let a = 0; a < 10; a++) {
+        const ang = a * 0.85 + frame * 0.35;
+        const sr = a * 0.58;
+        const px = ex + Math.cos(ang) * sr;
+        const py = fy + Math.sin(ang) * sr;
+        if (a === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+  } else if (isDashingAtk || isBounceSlam) {
+    ctx.strokeStyle = '#2B1810';
+    ctx.lineWidth = 2.8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    // > < 凶萌冲刺眼
+    ctx.moveTo(fx - 15, fy - 4);
+    ctx.lineTo(fx - 6, fy + 1);
+    ctx.lineTo(fx - 15, fy + 5);
+    ctx.moveTo(fx + 15, fy - 4);
+    ctx.lineTo(fx + 6, fy + 1);
+    ctx.lineTo(fx + 15, fy + 5);
+    ctx.stroke();
+  } else {
+    // 呆萌圆眼 + 闪亮高光点
+    ctx.fillStyle = '#2B1810';
+    ctx.beginPath();
+    ctx.arc(fx - 10, fy, 4.6, 0, Math.PI * 2);
+    ctx.arc(fx + 10, fy, 4.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(fx - 8.5, fy - 1.6, 1.8, 0, Math.PI * 2);
+    ctx.arc(fx + 11.5, fy - 1.6, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 小粉鼻 + ω 猫嘴
+  ctx.fillStyle = '#F4A5AE';
+  ctx.beginPath();
+  ctx.arc(fx, fy + 4.5, 2.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#5A3622';
+  ctx.lineWidth = 2.1;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(fx - 3.6, fy + 8.5, 3.6, 0.15, Math.PI - 0.15);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(fx + 3.6, fy + 8.5, 3.6, 0.15, Math.PI - 0.15);
+  ctx.stroke();
+
+  // 胡须
+  ctx.strokeStyle = '#5A3622';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(fx - 18, fy + 4);
+  ctx.lineTo(fx - 29, fy + 2);
+  ctx.moveTo(fx - 18, fy + 9);
+  ctx.lineTo(fx - 28, fy + 11);
+  ctx.moveTo(fx + 18, fy + 4);
+  ctx.lineTo(fx + 29, fy + 2);
+  ctx.moveTo(fx + 18, fy + 9);
+  ctx.lineTo(fx + 28, fy + 11);
+  ctx.stroke();
+
+  // 8) 四只圆滚滚小爪与粉肉垫（下爪贴地，上爪揣在胖肚皮前）
+  const pawPositions: Array<[number, number, boolean]> = [
+    [-16, R - 4, false],
+    [16, R - 4, false],
+    [-8, 16, true],
+    [16, 16, true],
+  ];
+  for (const [px, py, showPad] of pawPositions) {
+    ctx.fillStyle = '#E8C9A5';
+    ctx.strokeStyle = '#5A3622';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(px, py, 7.2, 5.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    if (showPad) {
+      ctx.fillStyle = '#F4A5AE';
+      ctx.beginPath();
+      ctx.arc(px, py + 0.5, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
 export function drawProceduralFighter(
   ctx: CanvasRenderingContext2D,
   f: Fighter,
   state: GameState,
 ): void {
+  if (f.config.visualStyle === 'yunxiang') {
+    drawYunxiangFatCat(ctx, f, state);
+    return;
+  }
   const frame = state.frame;
   const pal = getPalette(f);
   const pose = computePose(f, state);

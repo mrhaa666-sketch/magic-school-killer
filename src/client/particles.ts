@@ -3,7 +3,7 @@
  * 固定粒子池上限，超限时覆盖最旧粒子；每个游戏帧最多更新一次。
  */
 
-type ParticleShape = 'dot' | 'streak' | 'ring' | 'shard' | 'star' | 'star5' | 'note' | 'petal' | 'mist' | 'casing' | 'diamond' | 'leaf';
+type ParticleShape = 'dot' | 'streak' | 'ring' | 'shard' | 'star' | 'star5' | 'note' | 'petal' | 'mist' | 'casing' | 'diamond' | 'leaf' | 'fur' | 'paw';
 
 interface Particle {
   shape: ParticleShape;
@@ -239,6 +239,36 @@ export function drawParticles(ctx: CanvasRenderingContext2D): void {
       ctx.fillRect(-s * 0.65, -s * 0.28, s * 1.2, s * 0.22);
       ctx.fillStyle = '#78623E';
       ctx.fillRect(s * 0.55, -s * 0.36, s * 0.32, s * 0.72);
+      ctx.restore();
+    } else if (p.shape === 'fur') {
+      // 暖棕/奶油白猫毛小撮（弯月柔毛，萌系轻量 60FPS）
+      const s = Math.max(2.0, size);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.moveTo(-s * 1.1, s * 0.25);
+      ctx.quadraticCurveTo(0, -s * 0.85, s * 1.1, s * 0.15);
+      ctx.quadraticCurveTo(0, -s * 0.12, -s * 1.1, s * 0.25);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    } else if (p.shape === 'paw') {
+      // 粉嫩猫爪小肉垫（主垫 + 3 颗小趾垫）
+      const s = Math.max(2.4, size);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.ellipse(0, s * 0.22, s * 0.62, s * 0.46, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(-s * 0.56, -s * 0.34, s * 0.24, 0, Math.PI * 2);
+      ctx.arc(0, -s * 0.54, s * 0.26, 0, Math.PI * 2);
+      ctx.arc(s * 0.56, -s * 0.34, s * 0.24, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     } else if (p.shape === 'diamond') {
       // 现代二次元锐利菱形刃屑 / 战术微光
@@ -2919,4 +2949,304 @@ export function emitGumiDomainAmbient(): void {
     rot: rand(0, Math.PI),
     spin: rand(-0.12, 0.12),
   });
+}
+
+// ───────────── 芸香（圆胖棕猫）专属发射器 ─────────────
+
+const YUNXIANG_BROWN = '#8C5A3C';
+const YUNXIANG_CREAM = '#E8C9A5';
+const YUNXIANG_STRIPE = '#5A3622';
+const YUNXIANG_PINK = '#F4A5AE';
+const YUNXIANG_GOLD = '#FBBF24';
+const YUNXIANG_ORANGE = '#FB923C';
+
+function pickYunxiangFur(): string {
+  const r = Math.random();
+  if (r < 0.5) return YUNXIANG_BROWN;
+  if (r < 0.8) return YUNXIANG_CREAM;
+  return YUNXIANG_STRIPE;
+}
+
+/** 芸香翻滚移动：脚底暖色滚地尘土 + 零星漂浮棕色猫毛。 */
+export function emitYunxiangRollDust(x: number, y: number, dir: number): void {
+  spawn({
+    shape: 'mist',
+    x: x - dir * rand(8, 20),
+    y: y + rand(-4, 4),
+    vx: -dir * rand(1.0, 2.6),
+    vy: rand(-1.2, -0.3),
+    gravity: -0.02,
+    drag: 0.92,
+    life: rand(12, 20),
+    size0: rand(5, 9),
+    size1: 1.5,
+    color: YUNXIANG_CREAM,
+    alpha: 0.45,
+  });
+  if (Math.random() < 0.45) {
+    spawn({
+      shape: 'fur',
+      x: x + rand(-14, 14),
+      y: y - rand(8, 28),
+      vx: -dir * rand(0.8, 2.2) + rand(-0.6, 0.6),
+      vy: rand(-2.2, -0.6),
+      gravity: 0.05,
+      drag: 0.96,
+      life: rand(18, 30),
+      size0: rand(4.5, 7.5),
+      size1: 1.5,
+      color: pickYunxiangFur(),
+      alpha: 0.82,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.22, 0.22),
+    });
+  }
+}
+
+/** 芸香 1~5A 纯冲刺：高速风压线 + 暖棕滚动猫毛。 */
+export function emitYunxiangDashTrail(x: number, y: number, dir: number): void {
+  for (let i = 0; i < 2; i++) {
+    spawn({
+      shape: 'streak',
+      x: x - dir * rand(6, 22),
+      y: y + rand(-18, 16),
+      vx: -dir * rand(5.5, 9.5),
+      vy: rand(-0.8, 0.8),
+      gravity: 0,
+      drag: 0.88,
+      life: rand(8, 14),
+      size0: rand(2.6, 4.4),
+      size1: 0.4,
+      color: i === 0 ? YUNXIANG_CREAM : YUNXIANG_GOLD,
+      alpha: 0.78,
+    });
+  }
+  spawn({
+    shape: Math.random() < 0.25 ? 'paw' : 'fur',
+    x: x + rand(-10, 10),
+    y: y + rand(-14, 14),
+    vx: -dir * rand(1.5, 4.0),
+    vy: rand(-2.5, -0.4),
+    gravity: 0.08,
+    drag: 0.95,
+    life: rand(14, 24),
+    size0: rand(5.0, 8.0),
+    size1: 1.5,
+    color: Math.random() < 0.25 ? YUNXIANG_PINK : pickYunxiangFur(),
+    alpha: 0.85,
+    rot: rand(0, Math.PI * 2),
+    spin: rand(-0.28, 0.28),
+  });
+}
+
+/** 芸香 50% 概率回能触发：金色光环 + 金星 + 粉肉垫欢呼爆发。 */
+export function emitYunxiangEnergyProc(x: number, y: number): void {
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 18,
+    size0: 14,
+    size1: 68,
+    color: YUNXIANG_GOLD,
+    alpha: 0.9,
+    ringAspect: 0.75,
+  });
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + rand(-0.15, 0.15);
+    const spd = rand(3.2, 7.2);
+    spawn({
+      shape: i % 3 === 0 ? 'paw' : 'star5',
+      x,
+      y,
+      vx: Math.cos(a) * spd,
+      vy: Math.sin(a) * spd - 1.5,
+      gravity: 0.12,
+      drag: 0.93,
+      life: rand(16, 26),
+      size0: i % 3 === 0 ? rand(6.0, 8.5) : rand(4.5, 7.0),
+      size1: 1,
+      color: i % 3 === 0 ? YUNXIANG_PINK : YUNXIANG_GOLD,
+      alpha: 0.95,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.25, 0.25),
+    });
+  }
+}
+
+/** 芸香 1 技落地砸地：双层贴地冲击波 + 碎石 + 猫毛 + 粉肉垫四溅。 */
+export function emitYunxiangSlamBurst(x: number, y: number): void {
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 20,
+    size0: 20,
+    size1: 132,
+    color: YUNXIANG_GOLD,
+    alpha: 0.88,
+    ringAspect: 0.42,
+  });
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 16,
+    size0: 14,
+    size1: 86,
+    color: YUNXIANG_BROWN,
+    alpha: 0.82,
+    ringAspect: 0.42,
+  });
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + rand(-0.1, 0.1);
+    const spd = rand(4.0, 9.5);
+    spawn({
+      shape: i % 4 === 0 ? 'paw' : i % 2 === 0 ? 'fur' : 'shard',
+      x: x + rand(-12, 12),
+      y: y + rand(-6, 6),
+      vx: Math.cos(a) * spd,
+      vy: Math.sin(a) * spd * 0.45 - rand(2.5, 6.0),
+      gravity: 0.28,
+      drag: 0.94,
+      life: rand(16, 28),
+      size0: rand(5.0, 8.5),
+      size1: 1.5,
+      color: i % 4 === 0 ? YUNXIANG_PINK : i % 2 === 0 ? pickYunxiangFur() : YUNXIANG_CREAM,
+      alpha: 0.9,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.3, 0.3),
+    });
+  }
+}
+
+/** 芸香 2 技高速弹球光轨：初冲暖棕，撞墙增伤后升级为金橘烈焰光轨。 */
+export function emitYunxiangRicochetTrail(
+  x: number,
+  y: number,
+  vx: number,
+  vy: number,
+  bounced: boolean,
+): void {
+  for (let i = 0; i < 2; i++) {
+    spawn({
+      shape: 'streak',
+      x: x + rand(-10, 10),
+      y: y + rand(-10, 10),
+      vx: -vx * 0.22 + rand(-1.5, 1.5),
+      vy: -vy * 0.22 + rand(-1.5, 1.5),
+      gravity: 0,
+      drag: 0.86,
+      life: rand(8, 13),
+      size0: bounced ? rand(3.6, 5.8) : rand(2.4, 4.2),
+      size1: 0.5,
+      color: bounced ? (i === 0 ? YUNXIANG_GOLD : YUNXIANG_ORANGE) : YUNXIANG_CREAM,
+      alpha: 0.86,
+    });
+  }
+  if (Math.random() < 0.55) {
+    spawn({
+      shape: 'fur',
+      x: x + rand(-12, 12),
+      y: y + rand(-12, 12),
+      vx: -vx * 0.14 + rand(-1.2, 1.2),
+      vy: rand(-2.0, 0.5),
+      gravity: 0.06,
+      drag: 0.94,
+      life: rand(12, 20),
+      size0: rand(4.5, 7.0),
+      size1: 1.2,
+      color: bounced ? YUNXIANG_GOLD : pickYunxiangFur(),
+      alpha: 0.82,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.32, 0.32),
+    });
+  }
+}
+
+/** 芸香 2/3 技撞墙星芒火花与猫毛飞溅。 */
+export function emitYunxiangWallBounce(x: number, y: number): void {
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 14,
+    size0: 10,
+    size1: 62,
+    color: YUNXIANG_GOLD,
+    alpha: 0.88,
+    ringAspect: 0.85,
+  });
+  for (let i = 0; i < 10; i++) {
+    const a = rand(0, Math.PI * 2);
+    const spd = rand(3.5, 9.5);
+    spawn({
+      shape: i % 3 === 0 ? 'star' : i % 2 === 0 ? 'streak' : 'fur',
+      x,
+      y,
+      vx: Math.cos(a) * spd,
+      vy: Math.sin(a) * spd,
+      gravity: 0.12,
+      drag: 0.9,
+      life: rand(10, 20),
+      size0: rand(4.0, 7.5),
+      size1: 0.8,
+      color: i % 3 === 0 ? YUNXIANG_GOLD : i % 2 === 0 ? YUNXIANG_ORANGE : pickYunxiangFur(),
+      alpha: 0.92,
+      rot: a,
+      spin: rand(-0.3, 0.3),
+    });
+  }
+}
+
+/** 芸香 3 技猫猫核爆分裂 / 复原爆闪：暖棕+金橘烟花 + 满天粉肉垫与猫毛。 */
+export function emitYunxiangExplosion(x: number, y: number, big = true): void {
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: big ? 24 : 16,
+    size0: 16,
+    size1: big ? 170 : 88,
+    color: YUNXIANG_GOLD,
+    alpha: 0.92,
+    ringAspect: 0.72,
+  });
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: big ? 20 : 14,
+    size0: 12,
+    size1: big ? 120 : 60,
+    color: YUNXIANG_PINK,
+    alpha: 0.82,
+    ringAspect: 0.72,
+  });
+  const count = big ? 26 : 12;
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2 + rand(-0.14, 0.14);
+    const spd = big ? rand(4.5, 13.5) : rand(2.5, 7.5);
+    spawn({
+      shape: i % 4 === 0 ? 'paw' : i % 3 === 0 ? 'star5' : 'fur',
+      x: x + rand(-8, 8),
+      y: y + rand(-8, 8),
+      vx: Math.cos(a) * spd,
+      vy: Math.sin(a) * spd - rand(1.0, 3.5),
+      gravity: 0.14,
+      drag: 0.93,
+      life: big ? rand(20, 34) : rand(14, 22),
+      size0: i % 4 === 0 ? rand(7.0, 10.5) : rand(5.5, 9.0),
+      size1: 1.5,
+      color:
+        i % 4 === 0
+          ? YUNXIANG_PINK
+          : i % 3 === 0
+            ? YUNXIANG_GOLD
+            : pickYunxiangFur(),
+      alpha: 0.95,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.32, 0.32),
+    });
+  }
 }

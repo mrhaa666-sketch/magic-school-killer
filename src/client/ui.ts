@@ -242,7 +242,14 @@ export class GameUIController {
     nameEl.textContent = char.name;
     tagEl.textContent = char.roleTag;
     const guardMax = char.baseGuardGauge ?? 100;
-    statsEl.innerHTML = `
+    const noGuard = Boolean(char.cannotGuard) || guardMax <= 0;
+    statsEl.innerHTML = noGuard
+      ? `
+      <span class="cs-stat-pill">HP <strong>${char.maxHp}</strong></span>
+      <span class="cs-stat-pill">格挡 <strong>无格挡</strong></span>
+      <span class="cs-stat-pill">普攻 <strong>全冲刺50%回能</strong></span>
+    `
+      : `
       <span class="cs-stat-pill">HP <strong>${char.maxHp}</strong></span>
       <span class="cs-stat-pill">护盾 <strong>${guardMax}</strong></span>
       <span class="cs-stat-pill">完挡接 <strong>${char.perfectGuardComboStep}A</strong></span>
@@ -334,7 +341,14 @@ export class GameUIController {
     if (tagEl) tagEl.textContent = char.roleTag;
     if (statsEl) {
       const guardMax = char.baseGuardGauge ?? 100;
-      statsEl.innerHTML = `
+      const noGuard = Boolean(char.cannotGuard) || guardMax <= 0;
+      statsEl.innerHTML = noGuard
+        ? `
+        <span class="cs-stat-pill">HP <strong>${char.maxHp}</strong></span>
+        <span class="cs-stat-pill">格挡 <strong>无格挡</strong></span>
+        <span class="cs-stat-pill">普攻 <strong>全冲刺50%回能</strong></span>
+      `
+        : `
         <span class="cs-stat-pill">HP <strong>${char.maxHp}</strong></span>
         <span class="cs-stat-pill">护盾 <strong>${guardMax}</strong></span>
         <span class="cs-stat-pill">完挡接 <strong>${char.perfectGuardComboStep}A</strong></span>

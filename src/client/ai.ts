@@ -142,6 +142,30 @@ function getMoveEffectiveRange(move: SkillMove): {
       requiresFacing: false,
     };
   }
+  if (move.bounceSlamSpec) {
+    return {
+      minX: 0,
+      maxX: 340,
+      maxY: 110,
+      requiresFacing: false,
+    };
+  }
+  if (move.wallRicochetSpec) {
+    return {
+      minX: 0,
+      maxX: 980,
+      maxY: 240,
+      requiresFacing: false,
+    };
+  }
+  if (move.catSplitBurstSpec) {
+    return {
+      minX: 0,
+      maxX: 1150,
+      maxY: 260,
+      requiresFacing: false,
+    };
+  }
   if (move.summonSpec) {
     return {
       minX: 80,
@@ -420,8 +444,9 @@ export function computeAiInput(state: GameState, playerId: PlayerId = 1): InputF
     }
   }
 
-  // 3. 持续格挡承诺（避免每帧反复开关格挡导致抽搐）
-  if (state.frame < mem.guardHoldUntil && ai.guardCooldownFrames === 0 && ai.guardGauge > 18) {
+  // 3. 持续格挡承诺（避免每帧反复开关格挡导致抽搐；无格挡角色跳过）
+  const canAiGuard = !ai.config.cannotGuard && ai.maxGuardGauge > 0;
+  if (canAiGuard && state.frame < mem.guardHoldUntil && ai.guardCooldownFrames === 0 && ai.guardGauge > 18) {
     if (!isFacingTarget) {
       // 背对敌人时先转身再格挡
       input.moveX = dirToTarget;
@@ -437,13 +462,26 @@ export function computeAiInput(state: GameState, playerId: PlayerId = 1): InputF
     ai.state !== 'attack' &&
     f % guardMod === 0
   ) {
+    // 无法格挡的角色（如芸香）：遇到威胁优先瞬步/跳跃躲避
+    if (!canAiGuard) {
+      if (ai.dashCooldownFrames === 0) {
+        input.moveX = incomingProj ? dirToTarget : (-dirToTarget as -1 | 1);
+        input.dash = true;
+        return input;
+      }
+      if (ai.z <= 1) {
+        input.moveX = dirToTarget;
+        input.jump = true;
+        return input;
+      }
+    }
     // 入局者/逆转者偶尔用跳跃越过低空飞行道具并反打
     if (diff.aiCanAirEvade && incomingProj && ai.z <= 1 && f % 19 === 0) {
       input.moveX = dirToTarget;
       input.jump = true;
       return input;
     }
-    if (ai.guardCooldownFrames === 0 && ai.guardGauge > 26) {
+    if (canAiGuard && ai.guardCooldownFrames === 0 && ai.guardGauge > 26) {
       if (!isFacingTarget) {
         input.moveX = dirToTarget;
         return input;

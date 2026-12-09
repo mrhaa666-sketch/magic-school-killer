@@ -88,6 +88,13 @@ import {
   emitTianxiReflect,
   emitTianxiRingWave,
   emitTianxiSonicBurst,
+  emitYunxiangDashTrail,
+  emitYunxiangEnergyProc,
+  emitYunxiangExplosion,
+  emitYunxiangRicochetTrail,
+  emitYunxiangRollDust,
+  emitYunxiangSlamBurst,
+  emitYunxiangWallBounce,
   emitTianxiSummonSpawn,
   emitTianxiSwordAura,
   emitTianxiSwordSlash,
@@ -101,6 +108,81 @@ import { drawComicMilkBottle, drawProceduralFighter } from './rigRenderer';
 
 // ───────────── 北笙粒子驱动（从 GameState 推导，每个游戏帧只发射/更新一次）─────────────
 let lastParticleFrame = -1;
+
+let lastYunxiangParticleFrame = -1;
+const yunxiangSeenEffects = new Set<number>();
+
+function stepYunxiangParticles(state: GameState): void {
+  if (state.frame === lastYunxiangParticleFrame) return;
+  if (state.frame < lastYunxiangParticleFrame) {
+    yunxiangSeenEffects.clear();
+  }
+  lastYunxiangParticleFrame = state.frame;
+
+  for (const f of state.fighters) {
+    if (f.config.visualStyle !== 'yunxiang') continue;
+    if (f.state === 'ko' || f.catHiddenFrames > 0) continue;
+
+    const screenY = f.y - f.z;
+    const speed = Math.hypot(f.vx, f.vy);
+
+    // 翻滚移动：滚地尘土 + 漂浮棕色猫毛
+    if ((f.state === 'move' || f.dashFrames > 0) && speed > 1.2 && state.frame % 3 === 0) {
+      emitYunxiangRollDust(f.x, f.y, f.vx >= 0 ? 1 : -1);
+    }
+
+    // 触发 50% 概率回能：头顶金色星芒+粉肉垫爆发
+    if (f.catEnergyProcFrame === state.frame) {
+      emitYunxiangEnergyProc(f.x, screenY - 56);
+    }
+
+    if (f.state === 'attack' && f.currentSkill) {
+      if (f.currentSkill.startsWith('atk') || f.currentSkill === 'airAtk') {
+        if (f.stateFrame >= 2 && f.stateFrame <= 13 && f.stateFrame % 2 === 0) {
+          emitYunxiangDashTrail(f.x, screenY - 32, f.facing);
+        }
+      } else if (f.currentSkill === 'skill2' && f.catRicochetFrames > 0) {
+        emitYunxiangRicochetTrail(
+          f.x,
+          screenY - 30,
+          f.catRicochetVx,
+          f.catRicochetVy,
+          f.catRicochetBounces > 0,
+        );
+      }
+    }
+  }
+
+  // 分裂猫球飞行微拖尾（按总量动态抽样，确保 40 只同屏时稳 60FPS）
+  let catBallCount = 0;
+  for (let i = 0; i < state.projectiles.length; i++) {
+    if (state.projectiles[i].visual === 'cat_ball') catBallCount++;
+  }
+  const sampleMod = catBallCount > 24 ? 10 : catBallCount > 10 ? 6 : 3;
+  for (let i = 0; i < state.projectiles.length; i++) {
+    const p = state.projectiles[i];
+    if (p.visual !== 'cat_ball') continue;
+    if ((state.frame + p.id) % sampleMod === 0) {
+      emitYunxiangRollDust(p.x, p.y - p.z * 0.65, p.vx >= 0 ? 1 : -1);
+    }
+  }
+
+  // 一次性特效事件驱动粒子爆发
+  for (const e of state.effects) {
+    if (yunxiangSeenEffects.has(e.id)) continue;
+    if (e.kind === 'catSlamWave') {
+      yunxiangSeenEffects.add(e.id);
+      emitYunxiangSlamBurst(e.x, e.y);
+    } else if (e.kind === 'catWallBounce') {
+      yunxiangSeenEffects.add(e.id);
+      emitYunxiangWallBounce(e.x, e.y - e.z);
+    } else if (e.kind === 'catExplosion') {
+      yunxiangSeenEffects.add(e.id);
+      emitYunxiangExplosion(e.x, e.y - e.z, e.maxLife >= 24);
+    }
+  }
+  if (yunxiangSeenEffects.size > 160) yunxiangSeenEffects.clear();
+}
 const seenEffectIds = new Set<number>();
 const prevBeishengProjectiles = new Map<number, { x: number; y: number; dir: number }>();
 
@@ -1563,6 +1645,7 @@ export function renderGame(
   stepMaomaoParticles(state);
   stepHuihuikuParticles(state);
   stepGumiParticles(state);
+  stepYunxiangParticles(state);
   drawParticles(ctx);
   drawTianxiScreenFlash(ctx);
   drawChenScreenFlash(ctx);
@@ -3437,6 +3520,96 @@ function drawProjectile(
     return;
   }
 
+  if (p.visual === 'cat_ball') {
+    // 芸香 3 技分裂猫球：圆滚滚胖棕猫（4 档体型，旋转 + 撞墙挤压拉伸 + 虎斑 + 粉耳 + 呆萌蚊香眼）
+    const r = p.catRadius ?? 24;
+    const sqT = p.catSquashFrames ? p.catSquashFrames / 7 : 0;
+    const scaleX = p.catSquashAxis === 'x' ? 1 - sqT * 0.28 : 1 + sqT * 0.24;
+    const scaleY = p.catSquashAxis === 'y' ? 1 - sqT * 0.28 : 1 + sqT * 0.24;
+
+    ctx.save();
+    ctx.scale(scaleX, scaleY);
+    ctx.rotate(p.catRollAngle ?? 0);
+
+    // 1) 圆胖小耳朵（暖棕外耳 + 粉嫩内耳）
+    for (const side of [-1, 1] as const) {
+      ctx.fillStyle = '#8C5A3C';
+      ctx.strokeStyle = '#5A3622';
+      ctx.lineWidth = Math.max(1.2, r * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(side * r * 0.34, -r * 0.72);
+      ctx.lineTo(side * r * 0.78, -r * 1.12);
+      ctx.lineTo(side * r * 0.86, -r * 0.42);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#F4A5AE';
+      ctx.beginPath();
+      ctx.moveTo(side * r * 0.46, -r * 0.74);
+      ctx.lineTo(side * r * 0.72, -r * 0.98);
+      ctx.lineTo(side * r * 0.76, -r * 0.54);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 2) 暖棕圆球身 + 奶油白大肚皮
+    ctx.fillStyle = '#8C5A3C';
+    ctx.strokeStyle = '#5A3622';
+    ctx.lineWidth = Math.max(1.4, r * 0.09);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#E8C9A5';
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.24, r * 0.66, r * 0.56, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3) 额头三道深棕虎斑
+    ctx.strokeStyle = '#5A3622';
+    ctx.lineWidth = Math.max(1.2, r * 0.09);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.92);
+    ctx.lineTo(0, -r * 0.54);
+    ctx.moveTo(-r * 0.24, -r * 0.86);
+    ctx.lineTo(-r * 0.16, -r * 0.56);
+    ctx.moveTo(r * 0.24, -r * 0.86);
+    ctx.lineTo(r * 0.16, -r * 0.56);
+    ctx.stroke();
+
+    // 4) 高速弹射表情（大/中猫画呆萌咪咪眼+粉腮红，迷你猫简化成可爱圆眼保 60FPS）
+    ctx.fillStyle = '#2B1810';
+    if (r >= 20) {
+      ctx.strokeStyle = '#2B1810';
+      ctx.lineWidth = Math.max(1.4, r * 0.09);
+      // 搞笑 > < 眼
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.42, -r * 0.18);
+      ctx.lineTo(-r * 0.2, -r * 0.06);
+      ctx.lineTo(-r * 0.42, r * 0.06);
+      ctx.moveTo(r * 0.42, -r * 0.18);
+      ctx.lineTo(r * 0.2, -r * 0.06);
+      ctx.lineTo(r * 0.42, r * 0.06);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(-r * 0.28, -r * 0.08, Math.max(1.5, r * 0.12), 0, Math.PI * 2);
+      ctx.arc(r * 0.28, -r * 0.08, Math.max(1.5, r * 0.12), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // 小粉鼻 + 粉腮红
+    ctx.fillStyle = '#F4A5AE';
+    ctx.beginPath();
+    ctx.arc(0, r * 0.06, Math.max(1.4, r * 0.1), 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+    return;
+  }
+
   if (p.visual === 'spatial_slash') {
     // 晓月鴣糸飞行空间斩：绝非粗笨月牙波，而是极细纯白/冰蓝锋线 + 黑紫空间断层裂隙
     const halfLen = (p.slashLength ?? 108) * 0.5;
@@ -4013,6 +4186,70 @@ function drawForegroundEffect(
       ctx.closePath();
       ctx.fill();
     }
+  } else if (e.kind === 'catSlamWave') {
+    // 芸香 1 技落地双层冲击波：内圈亮金高伤区 + 外圈暖棕边缘震荡波
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const p = 1 - ratio;
+    ctx.strokeStyle = '#8C5A3C';
+    ctx.lineWidth = 4.5 * ratio + 1;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 36 + p * 105, (36 + p * 105) * 0.46, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#FBBF24';
+    ctx.lineWidth = 3.2 * ratio + 1;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 18 + p * 60, (18 + p * 60) * 0.46, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 22 + p * 46, (22 + p * 46) * 0.46, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (e.kind === 'catWallBounce') {
+    // 芸香 2/3 技撞墙星芒火花闪
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const p = 1 - ratio;
+    ctx.strokeStyle = e.color || '#FBBF24';
+    ctx.lineWidth = 2.6 * ratio + 0.8;
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + p * 0.5;
+      const r0 = 8 + p * 14;
+      const r1 = 22 + p * 44;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+      ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2 * ratio;
+    ctx.beginPath();
+    ctx.arc(0, 0, 10 + p * 34, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (e.kind === 'catExplosion') {
+    // 芸香 3 技核爆分裂 / 复原爆闪：暖棕金橘双环 + 奶油白闪核
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = ratio;
+    const p = 1 - ratio;
+    const isBig = e.maxLife >= 24;
+    const maxR = isBig ? 155 : 78;
+    const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, 24 + p * maxR);
+    grad.addColorStop(0, 'rgba(255, 251, 235, 0.92)');
+    grad.addColorStop(0.45, 'rgba(251, 191, 36, 0.58)');
+    grad.addColorStop(0.78, 'rgba(140, 90, 60, 0.35)');
+    grad.addColorStop(1, 'rgba(140, 90, 60, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 24 + p * maxR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#F4A5AE';
+    ctx.lineWidth = 3 * ratio + 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, 16 + p * maxR * 0.85, 0, Math.PI * 2);
+    ctx.stroke();
   } else if (e.kind === 'spatialDomainBurst') {
     // 千系裂空 / 合围裂空展开：冷冽银白/冰蓝扩张结界环 + 6 道瞬闪极细空间丝线
     ctx.translate(e.x, e.y - e.z);

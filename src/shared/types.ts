@@ -373,6 +373,43 @@ export interface SkillMove {
     warningFrames: number;
     damage: number;
   };
+  // 芸香专属：概率回能（如 0.5 = 50% 概率回 flatEnergyGain 点能量）
+  energyGainChance?: number;
+  // 芸香 1 技：肉弹蹦蹦砸（高高蹦起砸地 + 连续弹跳，中心高伤 / 边缘低伤）
+  bounceSlamSpec?: {
+    bounces: number;
+    initialVz: number;
+    bounceVz: number;
+    forwardSpeed: number;
+    centerRadiusX: number;
+    centerRadiusY: number;
+    edgeRadiusX: number;
+    edgeRadiusY: number;
+    centerDamage: number;
+    edgeDamage: number;
+    hitCooldownFrames: number;
+  };
+  // 芸香 2 技：疯狂猫球弹射（高速冲墙并四壁极速连弹，反弹后增伤）
+  wallRicochetSpec?: {
+    durationFrames: number;
+    maxBounces: number;
+    speed: number;
+    initialDamage: number;
+    bouncedDamage: number;
+    hitCooldownFrames: number;
+  };
+  // 芸香 3 技：猫猫核爆分裂（本体爆炸隐身复原 + 5->10->20->40 梯度撞墙分裂）
+  catSplitBurstSpec?: {
+    hiddenFrames: number;
+    initialCount: number;
+    maxSplits: number;
+    tierDamages: [number, number, number, number];
+    tierRadii: [number, number, number, number];
+    speedMin: number;
+    speedMax: number;
+    hitCooldownFrames: number;
+    maxLifeFrames: number;
+  };
 }
 
 export interface DualGuardSpec {
@@ -435,10 +472,12 @@ export interface CharacterConfig {
   formPerfectGuardReflectRatio?: number;
   // 远近自动双格挡配置（如泷泽辰：远距猫爪 70% 不可完挡 / 近距佩剑 50% 可完挡）
   dualGuard?: DualGuardSpec;
+  // 是否完全无法格挡（如芸香：禁用格挡与格挡条）
+  cannotGuard?: boolean;
   // 独立领域技配置（如泷泽辰「领域·猫野大行军」）
   domainSkill?: DomainSpec;
   // 视觉主题标识（用于渲染角色专属外观与技能特效）
-  visualStyle?: 'default' | 'beisheng' | 'tianxi' | 'chen' | 'miya' | 'maomao' | 'huihuiku' | 'gumi';
+  visualStyle?: 'default' | 'beisheng' | 'tianxi' | 'chen' | 'miya' | 'maomao' | 'huihuiku' | 'gumi' | 'yunxiang';
   skillNames: {
     skill1: string;
     skill2: string;
@@ -485,7 +524,8 @@ export type ProjectileVisual =
   | 'leaf_fan'
   | 'leaf_orb'
   | 'tree_leaf'
-  | 'spatial_slash';
+  | 'spatial_slash'
+  | 'cat_ball';
 
 export interface Projectile {
   id: number;
@@ -550,6 +590,16 @@ export interface Projectile {
   slashLength?: number;
   batchId?: number;
   batchCapDamage?: number;
+  /** 芸香 3 技分裂猫球专属参数（严格 5->10->20->40 封顶） */
+  catSplitTier?: number;
+  catMaxSplits?: number;
+  catTierDamages?: number[];
+  catTierRadii?: number[];
+  catRadius?: number;
+  catRollAngle?: number;
+  catSquashFrames?: number;
+  catSquashAxis?: 'x' | 'y';
+  catHitCooldownFrames?: number;
 }
 
 export interface SpatialSlashLine {
@@ -635,6 +685,9 @@ export type EffectKind =
   | 'spatialSlashBurst'
   | 'spatialOctagonField'
   | 'spatialDomainBurst'
+  | 'catSlamWave'
+  | 'catWallBounce'
+  | 'catExplosion'
   | 'floatingText';
 
 export interface EffectEvent {
@@ -717,6 +770,18 @@ export interface Fighter {
   gumiConvergeTick: number;
   lastSpatialBatchId: number;
   lastSpatialBatchDmg: number;
+  // 芸香专属：圆胖棕猫翻滚角度、Q 弹挤压拉伸、弹跳砸地、四壁弹射与 3 技短暂隐身
+  rollAngle: number;
+  catSquashFrames: number;
+  catSquashType: 'none' | 'land' | 'launch' | 'wallX' | 'wallY';
+  catBounceRemaining: number;
+  catRicochetFrames: number;
+  catRicochetBounces: number;
+  catRicochetVx: number;
+  catRicochetVy: number;
+  catHiddenFrames: number;
+  catHitTargetCooldown: number;
+  catEnergyProcFrame: number;
 
   // 招式辅助状态（二段命中、抓投目标、普攻段间冷却与双格挡反馈）
   secondHitDone: boolean;

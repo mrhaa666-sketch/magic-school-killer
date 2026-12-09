@@ -169,6 +169,17 @@ function createFighter(
     gumiConvergeTick: 0,
     lastSpatialBatchId: 0,
     lastSpatialBatchDmg: 0,
+    rollAngle: 0,
+    catSquashFrames: 0,
+    catSquashType: 'none',
+    catBounceRemaining: 0,
+    catRicochetFrames: 0,
+    catRicochetBounces: 0,
+    catRicochetVx: 0,
+    catRicochetVy: 0,
+    catHiddenFrames: 0,
+    catHitTargetCooldown: 0,
+    catEnergyProcFrame: -999,
     secondHitDone: false,
     grabbedTargetId: null,
     grabSlamCount: 0,
@@ -253,8 +264,10 @@ export function createInitialGameState(
     const b = options.p1PveBonuses;
     f0.maxHp = Math.round(f0.maxHp * b.maxHpMult) + b.maxHpFlat;
     f0.hp = f0.maxHp;
-    f0.maxGuardGauge = Math.round(f0.maxGuardGauge * b.guardMult) + b.guardFlat;
-    f0.guardGauge = f0.maxGuardGauge;
+    if (!f0.config.cannotGuard && f0.maxGuardGauge > 0) {
+      f0.maxGuardGauge = Math.round(f0.maxGuardGauge * b.guardMult) + b.guardFlat;
+      f0.guardGauge = f0.maxGuardGauge;
+    }
     f0.pveAtkMult = b.atkMult;
     f0.pveToughnessDmgMult = b.toughnessDmgMult;
     f0.pveEnergyGainMult = b.energyGainMult;
@@ -680,6 +693,89 @@ function startSkill(
       f.domainFrames > 0 ? '#38BDF8' : '#FDE047',
       `蓄星 +${move.selfEnergyOnCast.toFixed(1)}能`,
     );
+  }
+
+  // 芸香 1 技：肉弹蹦蹦砸 — 高高蹦起砸向对手并连续弹跳
+  if (move.bounceSlamSpec) {
+    const bs = move.bounceSlamSpec;
+    const opp = state.fighters[f.id === 0 ? 1 : 0];
+    f.z = Math.max(f.z, 2);
+    f.vz = bs.initialVz;
+    f.catBounceRemaining = bs.bounces;
+    f.catSquashType = 'launch';
+    f.catSquashFrames = 10;
+    const dx = opp.state !== 'ko' ? opp.x - f.x : f.facing * 200;
+    const dy = opp.state !== 'ko' ? opp.y - f.y : 0;
+    f.facing = dx >= 0 ? 1 : -1;
+    f.vx = clamp(dx / 24, -bs.forwardSpeed, bs.forwardSpeed);
+    if (Math.abs(f.vx) < 3.6) f.vx = f.facing * 5.2;
+    f.vy = clamp(dy / 26, -4.5, 4.5);
+  }
+
+  // 芸香 2 技：疯狂猫球弹射 — 化作圆球冲向屏幕边缘并四壁极速连弹
+  if (move.wallRicochetSpec) {
+    const wr = move.wallRicochetSpec;
+    const opp = state.fighters[f.id === 0 ? 1 : 0];
+    f.catRicochetFrames = wr.durationFrames;
+    f.catRicochetBounces = 0;
+    f.catSquashType = 'launch';
+    f.catSquashFrames = 8;
+    const angleDirY = opp.state !== 'ko' && opp.y < f.y ? -0.44 : 0.44;
+    const norm = Math.hypot(1, angleDirY);
+    f.catRicochetVx = (f.facing / norm) * wr.speed;
+    f.catRicochetVy = (angleDirY / norm) * wr.speed * 0.56;
+    pushEffect(state, 'floatingText', f.x, f.y, f.z + 118, 28, '#FBBF24', '疯狂弹射!');
+  }
+
+  // 芸香 3 技：猫猫核爆分裂 — 本体轰然爆炸短暂隐身无敌，炸出 5 只大胖棕猫弹球
+  if (move.catSplitBurstSpec) {
+    const cs = move.catSplitBurstSpec;
+    f.catHiddenFrames = cs.hiddenFrames;
+    f.invincibleFrames = Math.max(f.invincibleFrames, cs.hiddenFrames + 4);
+    state.screenShake = Math.max(state.screenShake, 11);
+    pushEffect(state, 'catExplosion', f.x, f.y, f.z + 44, 28, '#FBBF24');
+    pushEffect(state, 'floatingText', f.x, f.y, f.z + 132, 38, '#FBBF24', '猫猫核爆分裂!');
+
+    const baseR = cs.tierRadii[0];
+    const baseDmg = cs.tierDamages[0];
+    for (let k = 0; k < cs.initialCount; k++) {
+      const angle = (Math.PI * 2 * k) / cs.initialCount + 0.31;
+      const spd = cs.speedMin + ((k * 37) % 10) * ((cs.speedMax - cs.speedMin) / 10);
+      const vx = Math.cos(angle) * spd;
+      const vy = Math.sin(angle) * spd * 0.52;
+      state.projectiles.push({
+        id: state.nextEntityId++,
+        owner: f.id,
+        skillId: 'skill3',
+        x: clamp(f.x + Math.cos(angle) * 26, ARENA_MIN_X + 18, ARENA_MAX_X - 18),
+        y: clamp(f.y + Math.sin(angle) * 14, ARENA_MIN_Y + 10, ARENA_MAX_Y - 10),
+        z: 26 + (k % 3) * 12,
+        vx,
+        vy,
+        vz: 4.5 + (k % 3) * 1.4,
+        facing: vx >= 0 ? 1 : -1,
+        width: baseR * 2,
+        height: baseR * 2,
+        depthY: 44,
+        life: cs.maxLifeFrames,
+        maxLife: cs.maxLifeFrames,
+        hitDone: false,
+        color: '#8C5A3C',
+        coreColor: '#E8C9A5',
+        noStun: true,
+        visual: 'cat_ball',
+        damageOverride: baseDmg,
+        catSplitTier: 0,
+        catMaxSplits: cs.maxSplits,
+        catTierDamages: [...cs.tierDamages],
+        catTierRadii: [...cs.tierRadii],
+        catRadius: baseR,
+        catRollAngle: angle,
+        catSquashFrames: 6,
+        catSquashAxis: 'x',
+        catHitCooldownFrames: cs.hitCooldownFrames,
+      });
+    }
   }
 
   // 技能释放时 Buff 与自身层数强化/消耗处理
@@ -1545,7 +1641,7 @@ function applyHit(
     }
   }
 
-  // 普攻充能：优先支持角色固定回能（flatEnergyGain），否则按 multiplier * energyUnitX
+  // 普攻充能：优先支持角色固定回能（flatEnergyGain），支持概率回能（如芸香 50% 概率回 1 能）
   const baseEnergyGain =
     move.flatEnergyGain !== undefined
       ? move.flatEnergyGain
@@ -1553,10 +1649,35 @@ function applyHit(
         ? move.energyGainMultiplier * attacker.config.energyUnitX
         : 0;
   if (baseEnergyGain > 0) {
-    const gain =
-      (baseEnergyGain + (move.energyGainMultiplier > 0 ? attStats.energyGainBonus : 0)) *
-      attacker.pveEnergyGainMult;
-    attacker.energy = roundEnergy(Math.min(attacker.maxEnergy, attacker.energy + gain));
+    let shouldGainEnergy = true;
+    if (move.energyGainChance !== undefined && move.energyGainChance < 1) {
+      const eSeed =
+        (state.frame * 2654435761) ^
+        (Math.round(attacker.x * 7) * 374761393) ^
+        (Math.round(defender.hp) * 668265263) ^
+        ((attacker.id + 3) * 1442695041);
+      const eRoll = ((eSeed >>> 0) % 100) / 100;
+      shouldGainEnergy = eRoll < move.energyGainChance;
+    }
+    if (shouldGainEnergy) {
+      const gain =
+        (baseEnergyGain + (move.energyGainMultiplier > 0 ? attStats.energyGainBonus : 0)) *
+        attacker.pveEnergyGainMult;
+      attacker.energy = roundEnergy(Math.min(attacker.maxEnergy, attacker.energy + gain));
+      if (move.energyGainChance !== undefined && move.energyGainChance < 1) {
+        attacker.catEnergyProcFrame = state.frame;
+        pushEffect(
+          state,
+          'floatingText',
+          attacker.x,
+          attacker.y,
+          attacker.z + 124,
+          30,
+          '#FBBF24',
+          `+${Math.round(gain * 10) / 10} 能!`,
+        );
+      }
+    }
   }
 
   // 被攻击后按角色配置削减防御方能量（含引爆额外削能）
@@ -1754,6 +1875,20 @@ function updateFighter(
   if (f.counter3AWindowFrames > 0) f.counter3AWindowFrames--;
   if (f.domainCooldownFrames > 0) f.domainCooldownFrames--;
   if (f.danmakuHitCooldown > 0) f.danmakuHitCooldown--;
+  if (f.catSquashFrames > 0) {
+    f.catSquashFrames--;
+    if (f.catSquashFrames === 0) f.catSquashType = 'none';
+  }
+  if (f.catHitTargetCooldown > 0) f.catHitTargetCooldown--;
+  if (f.catHiddenFrames > 0) {
+    f.catHiddenFrames--;
+    if (f.catHiddenFrames === 0) {
+      f.catSquashType = 'land';
+      f.catSquashFrames = 12;
+      pushEffect(state, 'catExplosion', f.x, f.y, f.z + 36, 18, '#E8C9A5');
+      pushEffect(state, 'floatingText', f.x, f.y, f.z + 114, 24, '#F4A5AE', '嘭! 复原');
+    }
+  }
 
   if (f.guardCooldownFrames > 0) {
     f.guardCooldownFrames--;
@@ -2088,6 +2223,8 @@ function updateFighter(
   // 格挡进入检测：在 idle / move 状态按下格挡即可举盾（即使正在瞬步中也可举盾 -> 冲上去格挡！）
   const canGuard =
     state.winner === null &&
+    !f.config.cannotGuard &&
+    f.maxGuardGauge > 0 &&
     f.guardCooldownFrames === 0 &&
     f.guardGauge > 0 &&
     (f.state === 'idle' || f.state === 'move');
@@ -2958,6 +3095,165 @@ function updateFighter(
         pushEffect(state, 'floatingText', f.x, f.y, f.z + 148, 40, '#E0F2FE', '合围裂空!');
       }
 
+      // 芸香 1 技：肉弹蹦蹦砸 — 空中重力下落，每次着陆触发中心高伤 45 / 边缘冲击波 28 并连续弹跳 3 次
+      if (move.bounceSlamSpec) {
+        const bs = move.bounceSlamSpec;
+        const opp = state.fighters[f.id === 0 ? 1 : 0];
+        f.vz -= GRAVITY * 1.18;
+        f.z += f.vz;
+        // 撞到左右墙面顺势反弹，保持在场内
+        if (f.x + f.vx <= ARENA_MIN_X + 12 || f.x + f.vx >= ARENA_MAX_X - 12) {
+          f.vx = -f.vx * 0.85;
+          f.facing = f.vx >= 0 ? 1 : -1;
+        }
+        if (f.z <= 0) {
+          f.z = 0;
+          f.catSquashType = 'land';
+          f.catSquashFrames = 12;
+          state.screenShake = Math.max(state.screenShake, 6.5);
+          pushEffect(state, 'catSlamWave', f.x, f.y, 4, 22, '#FBBF24');
+
+          // 落地判定：正中心高伤 45 / 边缘冲击波 28
+          if (opp.state !== 'ko' && f.catHitTargetCooldown <= 0) {
+            const dx = Math.abs(opp.x - f.x);
+            const dy = Math.abs(opp.y - f.y);
+            const inCenter = dx <= bs.centerRadiusX && dy <= bs.centerRadiusY && opp.z <= 92;
+            const inEdge = dx <= bs.edgeRadiusX && dy <= bs.edgeRadiusY && opp.z <= 80;
+            if (inCenter || inEdge) {
+              const slamMove: SkillMove = {
+                ...move,
+                damage: inCenter ? bs.centerDamage : bs.edgeDamage,
+                knockbackX: inCenter ? 8.2 : 5.4,
+                launchZ: inCenter ? 9.2 : 4.2,
+                hitstun: inCenter ? 20 : 14,
+                hitstop: inCenter ? 5 : 3,
+                shake: inCenter ? 8 : 5,
+              };
+              const hit = applyHit(state, f, opp, slamMove, opp.x, opp.y, opp.z + 36, f.x);
+              if (hit) {
+                f.catHitTargetCooldown = bs.hitCooldownFrames;
+                if (inCenter) {
+                  pushEffect(state, 'floatingText', opp.x, opp.y, opp.z + 132, 26, '#FBBF24', '正中重砸!');
+                }
+              }
+            }
+          }
+
+          if (f.catBounceRemaining > 0) {
+            f.catBounceRemaining--;
+            f.vz = bs.bounceVz;
+            f.z = 2;
+            const dx = opp.state !== 'ko' ? opp.x - f.x : f.facing * 160;
+            const dy = opp.state !== 'ko' ? opp.y - f.y : 0;
+            f.facing = dx >= 0 ? 1 : -1;
+            f.vx = clamp(dx / 20, -bs.forwardSpeed, bs.forwardSpeed);
+            if (Math.abs(f.vx) < 3.2) f.vx = f.facing * 4.8;
+            f.vy = clamp(dy / 22, -4.2, 4.2);
+          } else {
+            f.vz = 0;
+            f.vx *= 0.35;
+            f.vy *= 0.35;
+            enterState(f, 'idle');
+          }
+        }
+        break;
+      }
+
+      // 芸香 2 技：疯狂猫球弹射 — 四壁极速连弹 12~15 次，反弹后伤害由 26 提升至 38
+      if (move.wallRicochetSpec) {
+        const wr = move.wallRicochetSpec;
+        const opp = state.fighters[f.id === 0 ? 1 : 0];
+        if (f.catRicochetFrames > 0 && f.catRicochetBounces < wr.maxBounces) {
+          f.catRicochetFrames--;
+          f.vx = f.catRicochetVx;
+          f.vy = f.catRicochetVy;
+          // 贴地悬空高速滚弹
+          f.z = 16 + Math.abs(Math.sin(f.stateFrame * 0.45)) * 12;
+
+          let bounced = false;
+          let bounceAxis: 'x' | 'y' = 'x';
+          const nextX = f.x + f.vx;
+          const nextY = f.y + f.vy;
+          if (nextX <= ARENA_MIN_X + 18) {
+            f.x = ARENA_MIN_X + 18;
+            f.catRicochetVx = Math.abs(f.catRicochetVx);
+            bounced = true;
+            bounceAxis = 'x';
+          } else if (nextX >= ARENA_MAX_X - 18) {
+            f.x = ARENA_MAX_X - 18;
+            f.catRicochetVx = -Math.abs(f.catRicochetVx);
+            bounced = true;
+            bounceAxis = 'x';
+          }
+          if (nextY <= ARENA_MIN_Y + 10) {
+            f.y = ARENA_MIN_Y + 10;
+            f.catRicochetVy = Math.abs(f.catRicochetVy);
+            bounced = true;
+            bounceAxis = 'y';
+          } else if (nextY >= ARENA_MAX_Y - 10) {
+            f.y = ARENA_MAX_Y - 10;
+            f.catRicochetVy = -Math.abs(f.catRicochetVy);
+            bounced = true;
+            bounceAxis = 'y';
+          }
+
+          if (bounced) {
+            f.catRicochetBounces++;
+            // 反弹时略微朝向对手偏移，增加追击乐子但仍保留弹球轨迹感
+            if (opp.state !== 'ko') {
+              const toOppX = opp.x - f.x;
+              const toOppY = opp.y - f.y;
+              const dist = Math.hypot(toOppX, toOppY) || 1;
+              f.catRicochetVx = f.catRicochetVx * 0.82 + (toOppX / dist) * wr.speed * 0.22;
+              f.catRicochetVy = f.catRicochetVy * 0.82 + (toOppY / dist) * wr.speed * 0.14;
+              const curSpd = Math.hypot(f.catRicochetVx, f.catRicochetVy / 0.56) || 1;
+              const targetSpd = wr.speed * Math.min(1.22, 1 + f.catRicochetBounces * 0.018);
+              f.catRicochetVx = (f.catRicochetVx / curSpd) * targetSpd;
+              f.catRicochetVy = (f.catRicochetVy / curSpd) * targetSpd;
+            }
+            f.vx = f.catRicochetVx;
+            f.vy = f.catRicochetVy;
+            f.facing = f.catRicochetVx >= 0 ? 1 : -1;
+            f.catSquashType = bounceAxis === 'x' ? 'wallX' : 'wallY';
+            f.catSquashFrames = 8;
+            state.screenShake = Math.max(state.screenShake, 5.5);
+            pushEffect(state, 'catWallBounce', f.x, f.y, f.z + 24, 14, '#FBBF24');
+            if (f.catRicochetBounces === 1) {
+              pushEffect(state, 'floatingText', f.x, f.y, f.z + 116, 26, '#FB923C', '反弹增伤!');
+            }
+          }
+
+          // 弹射碰撞检测对手
+          if (opp.state !== 'ko' && f.catHitTargetCooldown <= 0) {
+            const dx = Math.abs(opp.x - f.x);
+            const dy = Math.abs(opp.y - f.y);
+            if (dx <= 54 && dy <= 42 && opp.z <= 86) {
+              const dmg = f.catRicochetBounces > 0 ? wr.bouncedDamage : wr.initialDamage;
+              const ricochetMove: SkillMove = {
+                ...move,
+                damage: dmg,
+                knockbackX: f.catRicochetBounces > 0 ? 7.6 : 5.2,
+                launchZ: f.catRicochetBounces > 0 ? 6.2 : 3.2,
+                hitstun: 14,
+                hitstop: 3,
+                shake: f.catRicochetBounces > 0 ? 6.5 : 4.5,
+              };
+              const hit = applyHit(state, f, opp, ricochetMove, opp.x, opp.y, opp.z + 40, f.x);
+              if (hit) {
+                f.catHitTargetCooldown = wr.hitCooldownFrames;
+              }
+            }
+          }
+        } else {
+          f.catRicochetFrames = 0;
+          f.vx *= 0.45;
+          f.vy *= 0.45;
+          f.z = 0;
+          enterState(f, 'idle');
+        }
+        break;
+      }
+
       if (f.stateFrame >= move.totalFrames) {
         enterState(f, f.z > 1 ? 'jump' : 'idle');
       }
@@ -3058,6 +3354,15 @@ function updateFighter(
   f.x = clamp(f.x + f.vx, ARENA_MIN_X, ARENA_MAX_X);
   f.y = clamp(f.y + f.vy, ARENA_MIN_Y, ARENA_MAX_Y);
   if (f.z < 0) f.z = 0;
+
+  // 芸香专属：全程 360° 滚球翻滚角度推进（移动/冲刺/弹跳/四壁弹射自动滚转）
+  if (f.config.visualStyle === 'yunxiang') {
+    const moveSpd = Math.hypot(f.vx, f.vy * 1.3);
+    if (moveSpd > 0.35) {
+      const dir = f.vx !== 0 ? Math.sign(f.vx) : f.facing;
+      f.rollAngle += dir * moveSpd * 0.042;
+    }
+  }
 }
 
 function resolveCombatHits(state: GameState): void {
@@ -3376,7 +3681,122 @@ function resolveCombatHits(state: GameState): void {
     const attacker = state.fighters[p.owner];
     const defender = state.fighters[p.owner === 0 ? 1 : 0];
 
-    if (p.orbitScatterFrames !== undefined && p.orbitScatterFrames > 0) {
+    if (p.visual === 'cat_ball') {
+      // 芸香 3 技分裂猫球专属物理：Q 弹小跳 + 撞击场地四壁分裂（严格 5->10->20->40 封顶）
+      if (p.catSquashFrames && p.catSquashFrames > 0) p.catSquashFrames--;
+      p.x += p.vx;
+      p.y += p.vy ?? 0;
+      p.vz = (p.vz ?? 0) - 0.55;
+      p.z += p.vz;
+      if (p.z <= 8) {
+        p.z = 8;
+        p.vz = Math.max(4.6, Math.abs(p.vz) * 0.84);
+      }
+      p.catRollAngle = (p.catRollAngle ?? 0) + (p.vx >= 0 ? 1 : -1) * Math.hypot(p.vx, p.vy ?? 0) * 0.045;
+
+      const r = p.catRadius ?? 24;
+      let hitWallX = false;
+      let hitWallY = false;
+      if (p.x <= ARENA_MIN_X + r * 0.5) {
+        p.x = ARENA_MIN_X + r * 0.5;
+        p.vx = Math.abs(p.vx);
+        hitWallX = true;
+      } else if (p.x >= ARENA_MAX_X - r * 0.5) {
+        p.x = ARENA_MAX_X - r * 0.5;
+        p.vx = -Math.abs(p.vx);
+        hitWallX = true;
+      }
+      if (p.y <= ARENA_MIN_Y + 6) {
+        p.y = ARENA_MIN_Y + 6;
+        p.vy = Math.abs(p.vy ?? 3.5);
+        hitWallY = true;
+      } else if (p.y >= ARENA_MAX_Y - 6) {
+        p.y = ARENA_MAX_Y - 6;
+        p.vy = -Math.abs(p.vy ?? 3.5);
+        hitWallY = true;
+      }
+
+      if (hitWallX || hitWallY) {
+        p.facing = p.vx >= 0 ? 1 : -1;
+        p.catSquashFrames = 7;
+        p.catSquashAxis = hitWallX ? 'x' : 'y';
+        const curTier = p.catSplitTier ?? 0;
+        const maxSplits = p.catMaxSplits ?? 4;
+        const tierDamages = p.catTierDamages ?? [22, 15, 10, 6];
+        const tierRadii = p.catTierRadii ?? [34, 26, 20, 14];
+
+        if (curTier >= maxSplits - 1) {
+          // 第 4 档（40 只迷你猫球）再撞墙：化作猫毛爆散消散
+          pushEffect(state, 'catWallBounce', p.x, p.y, p.z + 10, 10, '#E8C9A5');
+          p.life = 0;
+          state.projectiles.splice(i, 1);
+          continue;
+        } else {
+          // 撞墙一分为二：当前猫升级到下一档，并在总活跃猫球 <= 40 封顶下再分裂出 1 只
+          const nextTier = curTier + 1;
+          const nextR = tierRadii[nextTier] ?? 14;
+          const nextDmg = tierDamages[nextTier] ?? 6;
+          p.catSplitTier = nextTier;
+          p.catRadius = nextR;
+          p.width = nextR * 2;
+          p.height = nextR * 2;
+          p.damageOverride = nextDmg;
+
+          // 偏转一点角度避免两只重叠
+          const baseAng = Math.atan2((p.vy ?? 0) / 0.54, p.vx);
+          const spd = Math.hypot(p.vx, (p.vy ?? 0) / 0.54) * 1.04;
+          const clampedSpd = clamp(spd, 11.5, 19.5);
+          const angA = baseAng + 0.28;
+          const angB = baseAng - 0.28;
+          p.vx = Math.cos(angA) * clampedSpd;
+          p.vy = Math.sin(angA) * clampedSpd * 0.54;
+          p.facing = p.vx >= 0 ? 1 : -1;
+
+          // 严格统计当前施法者的活跃猫球总数，绝不超过 40 只封顶
+          let activeCats = 0;
+          for (let k = 0; k < state.projectiles.length; k++) {
+            const other = state.projectiles[k];
+            if (other.owner === p.owner && other.visual === 'cat_ball') activeCats++;
+          }
+          if (activeCats < 40) {
+            state.projectiles.push({
+              id: state.nextEntityId++,
+              owner: p.owner,
+              skillId: p.skillId,
+              x: p.x,
+              y: p.y,
+              z: p.z + 4,
+              vx: Math.cos(angB) * clampedSpd,
+              vy: Math.sin(angB) * clampedSpd * 0.54,
+              vz: 6.2,
+              facing: Math.cos(angB) >= 0 ? 1 : -1,
+              width: nextR * 2,
+              height: nextR * 2,
+              depthY: 40,
+              life: Math.max(90, p.life),
+              maxLife: p.maxLife,
+              hitDone: false,
+              color: '#8C5A3C',
+              coreColor: '#E8C9A5',
+              noStun: true,
+              visual: 'cat_ball',
+              damageOverride: nextDmg,
+              catSplitTier: nextTier,
+              catMaxSplits: maxSplits,
+              catTierDamages: tierDamages,
+              catTierRadii: tierRadii,
+              catRadius: nextR,
+              catRollAngle: angB,
+              catSquashFrames: 7,
+              catSquashAxis: hitWallX ? 'x' : 'y',
+              catHitCooldownFrames: p.catHitCooldownFrames,
+            });
+          }
+          pushEffect(state, 'catWallBounce', p.x, p.y, p.z + 12, 12, '#FBBF24');
+          state.screenShake = Math.max(state.screenShake, nextTier === 1 ? 5 : 3);
+        }
+      }
+    } else if (p.orbitScatterFrames !== undefined && p.orbitScatterFrames > 0) {
       // 环绕星幕前段：大星刚爆裂 -> 前 7 帧向外四散弹开，后 11 帧被猫猫吸引聚拢到环绕轨道！
       p.orbitScatterFrames--;
       const maxSc = p.orbitScatterMaxFrames ?? 18;
@@ -3592,8 +4012,9 @@ function resolveCombatHits(state: GameState): void {
           }
         }
         if (p.noStun) {
-          // 短时多段弹幕命中保护（6 帧 = 0.1s），防止海量星幕与领域弹幕高频蹭血瞬融
-          defender.danmakuHitCooldown = 6;
+          // 芸香分裂猫球采用 0.22s（13 帧）命中冷却；其余海量轻弹幕保持 6 帧保护
+          defender.danmakuHitCooldown =
+            p.visual === 'cat_ball' ? (p.catHitCooldownFrames ?? 13) : 6;
         }
         if (p.isDanmaku && wasPerfectGuard) {
           defender.energy = roundEnergy(Math.min(defender.maxEnergy, defender.energy + 0.5));
@@ -3618,8 +4039,17 @@ function resolveCombatHits(state: GameState): void {
         if (p.splitOnEnd) {
           spawnStarSplit(p, attacker);
         }
-        p.hitDone = true;
-        p.life = 0;
+        if (p.visual === 'cat_ball') {
+          // 分裂猫球撞到对手后反弹继续满屏弹跳，不销毁
+          p.vx = -p.vx * 0.96;
+          p.facing = p.vx >= 0 ? 1 : -1;
+          p.vz = Math.max(p.vz ?? 0, 5.5);
+          p.catSquashFrames = 6;
+          p.catSquashAxis = 'x';
+        } else {
+          p.hitDone = true;
+          p.life = 0;
+        }
       }
     }
 

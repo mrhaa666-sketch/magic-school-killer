@@ -263,14 +263,17 @@ export class TouchInputManager {
       }
     }
 
+    const isNoGuard = Boolean(f.config.cannotGuard) || f.maxGuardGauge <= 0;
     updateBtn(
       'guard',
-      f.guardCooldownFrames === 0 && f.guardGauge > 0,
-      f.guardCooldownFrames > 0
-        ? `${(f.guardCooldownFrames / FPS).toFixed(1)}s`
-        : `${Math.round(f.guardGauge)}`,
+      !isNoGuard && f.guardCooldownFrames === 0 && f.guardGauge > 0,
+      isNoGuard
+        ? '无格挡'
+        : f.guardCooldownFrames > 0
+          ? `${(f.guardCooldownFrames / FPS).toFixed(1)}s`
+          : `${Math.round(f.guardGauge)}`,
       false,
-      Boolean(kbInput?.guard),
+      !isNoGuard && Boolean(kbInput?.guard),
     );
 
     const canSubNow =

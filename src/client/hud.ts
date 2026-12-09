@@ -280,29 +280,33 @@ function drawTopBars(
       : `${f.energy.toFixed(1)}`;
   ctx.fillText(energyText, energyNumX, enY + 9);
 
-  // 3. 紧凑护盾条 + 专属状态胶囊（领域 / 虚弱 / 音剑形态）
+  // 3. 紧凑护盾条 + 专属状态胶囊（领域 / 虚弱 / 音剑形态 / 无格挡提示）
   const gY = enY + 15;
   const gW = 165;
   const gH = 7;
   const gX = isLeft ? x + 2 : x + barW - gW - 2;
-  const gRatio = Math.max(0, f.guardGauge / f.maxGuardGauge);
+  const isNoGuard = Boolean(f.config.cannotGuard) || f.maxGuardGauge <= 0;
+  const gRatio = isNoGuard ? 0 : Math.max(0, f.guardGauge / f.maxGuardGauge);
 
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.fillStyle = isNoGuard ? 'rgba(69, 43, 30, 0.72)' : 'rgba(15, 23, 42, 0.85)';
   ctx.beginPath();
   ctx.roundRect(gX, gY, gW, gH, 4);
   ctx.fill();
-  ctx.fillStyle =
-    f.guardCooldownFrames > 0 ? '#ef4444' : gRatio < 0.3 ? '#f97316' : '#60a5fa';
-  const gFillW = gW * gRatio;
-  ctx.beginPath();
-  ctx.roundRect(isLeft ? gX : gX + (gW - gFillW), gY, gFillW, gH, 4);
-  ctx.fill();
+  if (!isNoGuard) {
+    ctx.fillStyle =
+      f.guardCooldownFrames > 0 ? '#ef4444' : gRatio < 0.3 ? '#f97316' : '#60a5fa';
+    const gFillW = gW * gRatio;
+    ctx.beginPath();
+    ctx.roundRect(isLeft ? gX : gX + (gW - gFillW), gY, gFillW, gH, 4);
+    ctx.fill();
+  }
 
-  ctx.fillStyle = f.guardCooldownFrames > 0 ? '#fca5a5' : '#bae6fd';
+  ctx.fillStyle = isNoGuard ? '#f4a5ae' : f.guardCooldownFrames > 0 ? '#fca5a5' : '#bae6fd';
   ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
   ctx.textAlign = isLeft ? 'left' : 'right';
-  const guardLabel =
-    f.guardCooldownFrames > 0
+  const guardLabel = isNoGuard
+    ? '无格挡'
+    : f.guardCooldownFrames > 0
       ? `破防 ${(f.guardCooldownFrames / FPS).toFixed(1)}s`
       : `盾 ${Math.round(f.guardGauge)}/${f.maxGuardGauge}`;
   ctx.fillText(guardLabel, isLeft ? gX + gW + 8 : gX - 8, gY + 7);
