@@ -66,6 +66,10 @@ export function drawHud(
     drawComboCounter(ctx, f1.comboCount, STAGE_WIDTH - 128, 210, '#fb7185');
   }
 
+  if (state.domainClash) {
+    drawDomainClashHud(ctx, state);
+  }
+
   if (state.winner !== null) {
     drawWinnerOverlay(ctx, state);
   }
@@ -331,20 +335,36 @@ function drawTopBars(
   if (f.formFrames > 0) {
     pills.push({ text: `音剑 ${(f.formFrames / FPS).toFixed(1)}s`, color: '#c4b5fd', width: 106 });
   } else if (f.domainFrames > 0 && f.config.domainSkill) {
-    const isNebula = f.config.domainSkill.kind === 'star_nebula';
+    const kind = f.config.domainSkill.kind;
+    const label =
+      kind === 'spatial_rift' ? '千系领域' : kind === 'star_nebula' ? '星云领域' : '猫野领域';
+    const color =
+      kind === 'spatial_rift' ? '#A78BFA' : kind === 'star_nebula' ? '#F472B6' : '#f4b6c2';
     pills.push({
-      text: `${isNebula ? '星云领域' : '猫野领域'} ${(f.domainFrames / FPS).toFixed(1)}s`,
-      color: isNebula ? '#F472B6' : '#f4b6c2',
+      text: `${label} ${(f.domainFrames / FPS).toFixed(1)}s`,
+      color,
       width: 118,
     });
   } else if (f.weakenedFrames > 0) {
-    pills.push({ text: `失爪虚弱 ${(f.weakenedFrames / FPS).toFixed(1)}s`, color: '#fb7185', width: 118 });
-  } else if (f.domainCooldownFrames > 0 && f.config.domainSkill) {
-    pills.push({
-      text: `领域CD ${(f.domainCooldownFrames / FPS).toFixed(1)}s`,
-      color: '#94a3b8',
-      width: 106,
-    });
+    const weakLabel = f.config.id === 'chen' ? '失爪虚弱' : '领域虚弱';
+    pills.push({ text: `${weakLabel} ${(f.weakenedFrames / FPS).toFixed(1)}s`, color: '#fb7185', width: 118 });
+  } else if (f.config.domainSkill) {
+    if (f.domainCooldownFrames > 0) {
+      pills.push({
+        text: `领域CD ${(f.domainCooldownFrames / FPS).toFixed(1)}s`,
+        color: '#94a3b8',
+        width: 106,
+      });
+    } else {
+      const kind = f.config.domainSkill.kind;
+      const readyColor =
+        kind === 'spatial_rift' ? '#7DD3FC' : kind === 'star_nebula' ? '#FDE047' : '#fbcfe8';
+      pills.push({
+        text: '领域 就绪',
+        color: readyColor,
+        width: 82,
+      });
+    }
   }
 
   if (f.config.stanceMoves) {
@@ -489,6 +509,111 @@ function drawComboCounter(
   ctx.strokeText('HITS!', x, y + 20);
   ctx.fillStyle = '#fef08a';
   ctx.fillText('HITS!', x, y + 20);
+  ctx.restore();
+}
+
+function drawDomainClashHud(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+): void {
+  const clash = state.domainClash;
+  if (!clash) return;
+  const [f0, f1] = state.fighters;
+  const cx = STAGE_WIDTH / 2;
+  const barW = 480;
+  const barH = 22;
+  const barX = cx - barW / 2;
+  const barY = 104;
+
+  const getThemeColor = (f: Fighter): string => {
+    const kind = f.config.domainSkill?.kind;
+    if (kind === 'spatial_rift') return '#A78BFA';
+    if (kind === 'star_nebula') return '#F472B6';
+    return '#F4B6C2';
+  };
+  const leftColor = getThemeColor(f0);
+  const rightColor = getThemeColor(f1);
+
+  ctx.save();
+  // 1. 顶部居中标题 + 倒计时
+  ctx.textAlign = 'center';
+  ctx.font = '900 18px "Microsoft YaHei", sans-serif';
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(10, 14, 28, 0.9)';
+  const headline =
+    clash.phase === 'resolving'
+      ? clash.winner === 'draw'
+        ? '结界同碎!'
+        : `${state.fighters[clash.winner!].config.name} 领域压制!`
+      : `领域对抗  ${(clash.remainingFrames / FPS).toFixed(1)}s`;
+  ctx.strokeText(headline, cx, barY - 12);
+  ctx.fillStyle = clash.phase === 'resolving' ? '#FDE047' : '#FFFFFF';
+  ctx.fillText(headline, cx, barY - 12);
+
+  // 2. 双色拔河进度条
+  const splitRatio = Math.max(0.08, Math.min(0.92, 0.5 + clash.balance * 0.42));
+  const splitX = barX + barW * splitRatio;
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+  ctx.beginPath();
+  ctx.roundRect(barX - 3, barY - 3, barW + 6, barH + 6, 11);
+  ctx.fill();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(barX, barY, barW, barH, 8);
+  ctx.clip();
+
+  ctx.fillStyle = leftColor;
+  ctx.fillRect(barX, barY, splitX - barX, barH);
+  ctx.fillStyle = rightColor;
+  ctx.fillRect(splitX, barY, barX + barW - splitX, barH);
+
+  // 顶部玻璃高光
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+  ctx.fillRect(barX, barY, barW, 6);
+  ctx.restore();
+
+  // 外框与中央白色拉锯分界标
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(barX, barY, barW, barH, 8);
+  ctx.stroke();
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.moveTo(splitX, barY - 6);
+  ctx.lineTo(splitX + 6, barY + barH / 2);
+  ctx.lineTo(splitX, barY + barH + 6);
+  ctx.lineTo(splitX - 6, barY + barH / 2);
+  ctx.closePath();
+  ctx.fill();
+
+  // 3. 左右投入能量数字（简洁直观）
+  ctx.font = '900 20px "Segoe UI", sans-serif';
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(10, 14, 28, 0.92)';
+  ctx.textAlign = 'right';
+  ctx.strokeText(`${clash.spentEnergy[0]}能`, barX - 14, barY + 18);
+  ctx.fillStyle = leftColor;
+  ctx.fillText(`${clash.spentEnergy[0]}能`, barX - 14, barY + 18);
+
+  ctx.textAlign = 'left';
+  ctx.strokeText(`${clash.spentEnergy[1]}能`, barX + barW + 14, barY + 18);
+  ctx.fillStyle = rightColor;
+  ctx.fillText(`${clash.spentEnergy[1]}能`, barX + barW + 14, barY + 18);
+
+  // 4. 极简操作闪烁提示（仅对抗窗口内显示）
+  if (clash.phase === 'active') {
+    const pulse = 0.65 + 0.35 * Math.sin(state.frame * 0.38);
+    ctx.globalAlpha = pulse;
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 13px "Microsoft YaHei", sans-serif';
+    ctx.strokeText('连按领域键注能（1能/次）', cx, barY + barH + 22);
+    ctx.fillStyle = '#FEF08A';
+    ctx.fillText('连按领域键注能（1能/次）', cx, barY + barH + 22);
+  }
   ctx.restore();
 }
 

@@ -377,10 +377,12 @@ export const MAOMAO_CHARACTER: CharacterConfig = {
   domainSkill: {
     name: '领域展开·星云迸发',
     kind: 'star_nebula',
-    energyCost: 10,
+    energyCost: 0,
     durationFrames: 12 * FPS, // 持续 12s
-    weakenedDurationFrames: 0, // 无虚弱期，结束后仅进 14s CD
+    weakenedDurationFrames: 0, // 正常结束无虚弱期，仅进 14s CD
     cooldownFrames: 14 * FPS, // 14s CD
+    initialCooldownFrames: 20 * FPS,
+    clashLossCooldownFrames: 14 * FPS,
     tickIntervalFrames: Math.round(0.5 * FPS), // 每 0.5s 全图随机坠落 1 颗巨星
     warningLeadFrames: 24,
     clawDamage: 20, // 巨星落点伤害 20

@@ -3250,3 +3250,145 @@ export function emitYunxiangExplosion(x: number, y: number, big = true): void {
     });
   }
 }
+
+// ---------------------------------------------------------------------------
+// 领域对抗（Domain Clash）高张力粒子：中央裂痕电弧、注能脉冲、败者结界碎裂
+// ---------------------------------------------------------------------------
+
+/** 领域对抗期间沿中央动态空间裂痕持续迸发的电弧火花与碎片 */
+export function emitDomainClashRiftSparks(
+  riftX: number,
+  stageHeight: number,
+  leftColor: string,
+  rightColor: string,
+): void {
+  for (let i = 0; i < 6; i++) {
+    const y = rand(90, stageHeight - 60);
+    const side = i % 2 === 0 ? -1 : 1;
+    spawn({
+      shape: i % 3 === 0 ? 'shard' : i % 2 === 0 ? 'streak' : 'diamond',
+      x: riftX + rand(-10, 10),
+      y,
+      vx: side * rand(3.5, 11.5),
+      vy: rand(-4.2, 4.2),
+      gravity: 0.04,
+      drag: 0.92,
+      life: rand(12, 22),
+      size0: i % 3 === 0 ? rand(3.2, 6.2) : rand(2.2, 4.0),
+      size1: 0.4,
+      color: i === 0 ? '#FFFFFF' : side < 0 ? leftColor : rightColor,
+      alpha: 0.92,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.35, 0.35),
+    });
+  }
+}
+
+/** 任一方在对抗中点按注能（+1）时，在裂痕中心炸出单向冲击波与飞散晶屑 */
+export function emitDomainClashInjectPulse(
+  riftX: number,
+  y: number,
+  color: string,
+  dir: number,
+): void {
+  spawn({
+    shape: 'ring',
+    x: riftX,
+    y,
+    life: 16,
+    size0: 14,
+    size1: 145,
+    color: '#FFFFFF',
+    alpha: 0.92,
+    ringAspect: 1.35,
+  });
+  spawn({
+    shape: 'ring',
+    x: riftX,
+    y,
+    life: 20,
+    size0: 18,
+    size1: 195,
+    color,
+    alpha: 0.85,
+    ringAspect: 1.2,
+  });
+  for (let i = 0; i < 18; i++) {
+    const spreadAng = rand(-1.05, 1.05);
+    const spd = rand(6.5, 16.5);
+    spawn({
+      shape: i % 3 === 0 ? 'diamond' : i % 2 === 0 ? 'streak' : 'star',
+      x: riftX + rand(-6, 6),
+      y: y + rand(-140, 140),
+      vx: dir * Math.cos(spreadAng) * spd,
+      vy: Math.sin(spreadAng) * spd * 0.7,
+      drag: 0.91,
+      life: rand(14, 26),
+      size0: rand(2.8, 5.8),
+      size1: 0.4,
+      color: i % 4 === 0 ? '#FFFFFF' : color,
+      alpha: 0.95,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.3, 0.3),
+    });
+  }
+}
+
+/** 领域对抗结算瞬间：败者结界轰然崩碎的满屏玻璃碎片与光爆（loserSide: 'left' | 'right' | 'both'） */
+export function emitDomainClashShatter(
+  riftX: number,
+  stageWidth: number,
+  stageHeight: number,
+  loserColor: string,
+  winnerColor: string,
+  loserSide: 'left' | 'right' | 'both',
+): void {
+  spawn({
+    shape: 'ring',
+    x: riftX,
+    y: stageHeight * 0.5,
+    life: 24,
+    size0: 24,
+    size1: 360,
+    color: '#FFFFFF',
+    alpha: 0.96,
+    ringAspect: 1.0,
+  });
+  spawn({
+    shape: 'ring',
+    x: riftX,
+    y: stageHeight * 0.5,
+    life: 28,
+    size0: 36,
+    size1: 460,
+    color: winnerColor,
+    alpha: 0.88,
+    ringAspect: 0.92,
+  });
+
+  const count = loserSide === 'both' ? 68 : 54;
+  for (let i = 0; i < count; i++) {
+    const side =
+      loserSide === 'both' ? (i % 2 === 0 ? -1 : 1) : loserSide === 'left' ? -1 : 1;
+    const xMin = side < 0 ? 40 : Math.min(stageWidth - 60, riftX);
+    const xMax = side < 0 ? Math.max(60, riftX) : stageWidth - 40;
+    const px = rand(xMin, xMax);
+    const py = rand(70, stageHeight - 50);
+    spawn({
+      shape: i % 3 === 0 ? 'diamond' : i % 2 === 0 ? 'shard' : 'streak',
+      x: px,
+      y: py,
+      vx: side * rand(4.5, 16.0) + rand(-2.5, 2.5),
+      vy: rand(-8.5, 4.5),
+      gravity: 0.24,
+      drag: 0.95,
+      life: rand(24, 44),
+      size0: rand(5.5, 12.5),
+      size1: 1.2,
+      color: i % 5 === 0 ? '#FFFFFF' : i % 4 === 0 ? winnerColor : loserColor,
+      alpha: 0.94,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.42, 0.42),
+    });
+  }
+}

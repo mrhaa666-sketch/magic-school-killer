@@ -427,6 +427,10 @@ export interface DomainSpec {
   durationFrames: number;
   weakenedDurationFrames: number;
   cooldownFrames?: number;
+  /** 开局初始冷却帧数（缺省由模拟层统一为 20s） */
+  initialCooldownFrames?: number;
+  /** 领域对抗落败后的冷却帧数（缺省读取 cooldownFrames 或 12s） */
+  clashLossCooldownFrames?: number;
   tickIntervalFrames: number;
   warningLeadFrames: number;
   clawDamage: number;
@@ -435,6 +439,23 @@ export interface DomainSpec {
   maxBasicComboWhenWeakened: number;
   pentagramStarDamage?: number;
   spatialHitCooldownFrames?: number;
+}
+
+export interface DomainClashState {
+  /** 'active': 3.0s 主动注能拔河；'resolving': 0.35s 结界碎裂定格 */
+  phase: 'active' | 'resolving';
+  remainingFrames: number;
+  maxFrames: number;
+  /** 双方在本次对抗中累计投入的能量点数 [P1, P2] */
+  spentEnergy: [number, number];
+  /** 双方最近一次注能的帧号（用于脉冲闪光与电弧爆发） */
+  lastInjectFrame: [number, number];
+  /** 平滑拉锯偏移 [-1, 1]：>0 表示左方(P1)优势向右推进，<0 表示右方(P2)优势向左推进 */
+  balance: number;
+  /** 结算结果：0 = P1胜，1 = P2胜，'draw' = 平局，null = 进行中 */
+  winner: PlayerId | 'draw' | null;
+  /** 触发对抗前原本已展开领域的先手方（null 表示同帧对开） */
+  priorDomainOwner: PlayerId | null;
 }
 
 export interface CharacterConfig {
@@ -688,6 +709,8 @@ export type EffectKind =
   | 'catSlamWave'
   | 'catWallBounce'
   | 'catExplosion'
+  | 'domainClashPulse'
+  | 'domainClashShatter'
   | 'floatingText';
 
 export interface EffectEvent {
@@ -867,6 +890,7 @@ export interface GameState {
   warningZones: WarningZone[];
   spatialSlashes: SpatialSlashLine[];
   effects: EffectEvent[];
+  domainClash: DomainClashState | null;
   nextEntityId: number;
   winner: PlayerId | 'draw' | null;
   prevInputs: [InputFrame, InputFrame];

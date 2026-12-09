@@ -36,6 +36,9 @@ import {
   emitChenSwordPrep,
   emitChenSwordSlash,
   emitChenWeakenedWisp,
+  emitDomainClashInjectPulse,
+  emitDomainClashRiftSparks,
+  emitDomainClashShatter,
   emitGumiDomainAmbient,
   emitGumiDomainBurst,
   emitGumiHeavySlash,
@@ -1538,18 +1541,16 @@ export function renderGame(
     ctx.translate(sx, sy);
   }
 
-  // 独立领域开启时替换整个战斗场地（辰：猫野大行军 / 猫猫：星云迸发 / 晓月鴣糸：千系裂空），结束时自动恢复原场地
-  const domainCaster = state.fighters.find((f) => f.domainFrames > 0);
-  if (domainCaster) {
-    if (domainCaster.config.domainSkill?.kind === 'spatial_rift') {
-      drawSpatialDomainStage(ctx, domainCaster, state.frame);
-    } else if (domainCaster.config.domainSkill?.kind === 'star_nebula') {
-      drawNebulaDomainStage(ctx, domainCaster, state.frame);
-    } else {
-      drawCatDomainStage(ctx, domainCaster, state.frame);
-    }
+  // 领域对抗：双领域半屏对撞；否则若有单方领域开启则替换整个战斗场地，结束时恢复原场地
+  if (state.domainClash) {
+    drawDomainClashStage(ctx, state);
   } else {
-    drawArenaBackground(ctx, options.stageTheme ?? 'rooftop', state.frame);
+    const domainCaster = state.fighters.find((f) => f.domainFrames > 0);
+    if (domainCaster) {
+      drawSingleDomainStage(ctx, domainCaster, state.frame, false);
+    } else {
+      drawArenaBackground(ctx, options.stageTheme ?? 'rooftop', state.frame);
+    }
   }
 
   const hasUltFlash = state.effects.some((e) => e.kind === 'skill3Flash');
@@ -1625,6 +1626,11 @@ export function renderGame(
     }
   }
 
+  // 领域对抗前景：中央空间裂痕电弧、对波冲击光柱与碎裂高光（绘制在角色之上）
+  if (state.domainClash) {
+    drawDomainClashForeground(ctx, state);
+  }
+
   // 晓月鴣糸：宿傩式直线空间斩（绘制在人物与弹幕之上，呈现凭空撕裂空间的压迫感）
   if (state.spatialSlashes.length > 0) {
     drawSpatialSlashes(ctx, state);
@@ -1646,6 +1652,7 @@ export function renderGame(
   stepHuihuikuParticles(state);
   stepGumiParticles(state);
   stepYunxiangParticles(state);
+  stepDomainClashParticles(state);
   drawParticles(ctx);
   drawTianxiScreenFlash(ctx);
   drawChenScreenFlash(ctx);
@@ -2116,12 +2123,346 @@ function drawMiniTianxiSummon(
   ctx.restore();
 }
 
+function getDomainClashTheme(f: Fighter): { primary: string; secondary: string; glow: string } {
+  const kind = f.config.domainSkill?.kind;
+  if (kind === 'spatial_rift') {
+    return { primary: '#A78BFA', secondary: '#7DD3FC', glow: 'rgba(167, 139, 250, 0.55)' };
+  }
+  if (kind === 'star_nebula') {
+    return { primary: '#F472B6', secondary: '#FDE047', glow: 'rgba(244, 114, 182, 0.55)' };
+  }
+  return { primary: '#F4B6C2', secondary: '#93C5FD', glow: 'rgba(244, 182, 194, 0.55)' };
+}
+
+function drawSingleDomainStage(
+  ctx: CanvasRenderingContext2D,
+  caster: Fighter,
+  frame: number,
+  clashMode: boolean,
+): void {
+  if (caster.config.domainSkill?.kind === 'spatial_rift') {
+    drawSpatialDomainStage(ctx, caster, frame, clashMode);
+  } else if (caster.config.domainSkill?.kind === 'star_nebula') {
+    drawNebulaDomainStage(ctx, caster, frame, clashMode);
+  } else {
+    drawCatDomainStage(ctx, caster, frame, clashMode);
+  }
+}
+
+function buildDomainClashRiftPoly(
+  riftX: number,
+  frame: number,
+  jitterAmp: number,
+): Array<{ x: number; y: number }> {
+  const segs = 14;
+  const pts: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const y = t * STAGE_HEIGHT;
+    const edgeWeight = Math.sin(t * Math.PI);
+    const wave =
+      Math.sin(frame * 0.52 + i * 2.15) * jitterAmp +
+      Math.cos(frame * 1.15 - i * 1.65) * (jitterAmp * 0.45);
+    pts.push({
+      x: Math.max(24, Math.min(STAGE_WIDTH - 24, riftX + wave * (0.35 + 0.65 * edgeWeight))),
+      y,
+    });
+  }
+  return pts;
+}
+
+function drawBarrierCracks(
+  ctx: CanvasRenderingContext2D,
+  side: 'left' | 'right',
+  riftX: number,
+  progress: number,
+  color: string,
+): void {
+  ctx.save();
+  const cx = side === 'left' ? riftX * 0.52 : riftX + (STAGE_WIDTH - riftX) * 0.48;
+  const cy = STAGE_HEIGHT * 0.48;
+  ctx.globalAlpha = Math.min(1, 0.45 + progress * 0.55);
+  ctx.fillStyle = `rgba(255, 255, 255, ${0.14 + progress * 0.28})`;
+  ctx.fillRect(side === 'left' ? 0 : riftX, 0, side === 'left' ? riftX : STAGE_WIDTH - riftX, STAGE_HEIGHT);
+
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 2.6;
+  for (let i = 0; i < 9; i++) {
+    const ang = (i / 9) * Math.PI * 2 + 0.25;
+    const len = (180 + (i % 3) * 110) * (0.55 + progress * 0.7);
+    const mx = cx + Math.cos(ang + 0.14) * len * 0.52;
+    const my = cy + Math.sin(ang + 0.14) * len * 0.52;
+    const ex = cx + Math.cos(ang) * len;
+    const ey = cy + Math.sin(ang) * len;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(mx, my);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(mx, my);
+    ctx.lineTo(mx + Math.cos(ang - 0.5) * len * 0.34, my + Math.sin(ang - 0.5) * len * 0.34);
+    ctx.stroke();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2.4;
+  }
+  ctx.restore();
+}
+
+/** 领域对抗背景层：双领域沿动态空间裂痕各占半屏，随投入能量实时拉锯偏移 */
+function drawDomainClashStage(ctx: CanvasRenderingContext2D, state: GameState): void {
+  const clash = state.domainClash;
+  if (!clash) return;
+  const [f0, f1] = state.fighters;
+  const leftTheme = getDomainClashTheme(f0);
+  const rightTheme = getDomainClashTheme(f1);
+
+  const riftX = Math.max(48, Math.min(STAGE_WIDTH - 48, STAGE_WIDTH * (0.5 + clash.balance * 0.34)));
+  const recentPulse =
+    state.frame - clash.lastInjectFrame[0] < 10 || state.frame - clash.lastInjectFrame[1] < 10;
+  const jitterAmp = clash.phase === 'resolving' ? 22 : recentPulse ? 18 : 11;
+  const poly = buildDomainClashRiftPoly(riftX, state.frame, jitterAmp);
+  const resolveProg =
+    clash.phase === 'resolving' ? 1 - clash.remainingFrames / Math.max(1, clash.maxFrames) : 0;
+
+  // 1. 左半屏：1P 领域
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  for (const pt of poly) ctx.lineTo(pt.x, pt.y);
+  ctx.lineTo(0, STAGE_HEIGHT);
+  ctx.closePath();
+  ctx.clip();
+  drawSingleDomainStage(ctx, f0, state.frame, true);
+  if (clash.phase === 'resolving' && (clash.winner === 1 || clash.winner === 'draw')) {
+    drawBarrierCracks(ctx, 'left', riftX, resolveProg, leftTheme.primary);
+  }
+  ctx.restore();
+
+  // 2. 右半屏：2P 领域
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(STAGE_WIDTH, 0);
+  for (const pt of poly) ctx.lineTo(pt.x, pt.y);
+  ctx.lineTo(STAGE_WIDTH, STAGE_HEIGHT);
+  ctx.closePath();
+  ctx.clip();
+  drawSingleDomainStage(ctx, f1, state.frame, true);
+  if (clash.phase === 'resolving' && (clash.winner === 0 || clash.winner === 'draw')) {
+    drawBarrierCracks(ctx, 'right', riftX, resolveProg, rightTheme.primary);
+  }
+  ctx.restore();
+
+  // 3. 双方脚下蓄力结界法阵与冲天气柱（画在角色背后）
+  for (let p = 0; p < 2; p++) {
+    const f = state.fighters[p];
+    const theme = p === 0 ? leftTheme : rightTheme;
+    const spent = clash.spentEnergy[p];
+    const pulseBoost = state.frame - clash.lastInjectFrame[p] < 12 ? 1.25 : 1;
+    const radius = (68 + Math.min(48, spent * 7)) * pulseBoost;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const pillarGrad = ctx.createLinearGradient(f.x, f.y + 10, f.x, f.y - 310);
+    pillarGrad.addColorStop(0, theme.glow);
+    pillarGrad.addColorStop(0.55, `${theme.secondary}33`);
+    pillarGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = pillarGrad;
+    ctx.fillRect(f.x - radius * 0.72, f.y - 310, radius * 1.44, 320);
+
+    ctx.strokeStyle = theme.primary;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(f.x, f.y, radius, radius * 0.34, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = theme.secondary;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([10, 8]);
+    ctx.lineDashOffset = (p === 0 ? -1 : 1) * state.frame * 2.4;
+    ctx.beginPath();
+    ctx.ellipse(f.x, f.y, radius * 0.72, radius * 0.24, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+}
+
+/** 领域对抗前景层：双方对波光束、中央空间裂痕电弧与中心能量奇点 */
+function drawDomainClashForeground(ctx: CanvasRenderingContext2D, state: GameState): void {
+  const clash = state.domainClash;
+  if (!clash) return;
+  const [f0, f1] = state.fighters;
+  const leftTheme = getDomainClashTheme(f0);
+  const rightTheme = getDomainClashTheme(f1);
+
+  const riftX = Math.max(48, Math.min(STAGE_WIDTH - 48, STAGE_WIDTH * (0.5 + clash.balance * 0.34)));
+  const coreY = 445;
+  const recentP0 = state.frame - clash.lastInjectFrame[0] < 10;
+  const recentP1 = state.frame - clash.lastInjectFrame[1] < 10;
+  const jitterAmp = clash.phase === 'resolving' ? 22 : recentP0 || recentP1 ? 18 : 11;
+  const poly = buildDomainClashRiftPoly(riftX, state.frame, jitterAmp);
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // 1. 左右对波光束从角色胸前汇聚至中央奇点
+  const leftBeamW = 14 + Math.min(26, clash.spentEnergy[0] * 3.5) + (recentP0 ? 12 : 0);
+  const rightBeamW = 14 + Math.min(26, clash.spentEnergy[1] * 3.5) + (recentP1 ? 12 : 0);
+
+  const drawBeam = (
+    sx: number,
+    sy: number,
+    ex: number,
+    ey: number,
+    w: number,
+    theme: { primary: string; secondary: string },
+  ) => {
+    const grad = ctx.createLinearGradient(sx, sy, ex, ey);
+    grad.addColorStop(0, `${theme.secondary}55`);
+    grad.addColorStop(0.55, `${theme.primary}CC`);
+    grad.addColorStop(1, '#FFFFFF');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = Math.max(3, w * 0.34);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+  };
+
+  drawBeam(f0.x + 34, f0.y - 72, riftX, coreY, leftBeamW, leftTheme);
+  drawBeam(f1.x - 34, f1.y - 72, riftX, coreY, rightBeamW, rightTheme);
+
+  // 2. 中央动态空间裂痕：双色外晕 + 闪电枝杈 + 白炽裂心
+  const riftGrad = ctx.createLinearGradient(riftX - 28, 0, riftX + 28, 0);
+  riftGrad.addColorStop(0, leftTheme.primary);
+  riftGrad.addColorStop(0.5, '#FFFFFF');
+  riftGrad.addColorStop(1, rightTheme.primary);
+
+  ctx.strokeStyle = riftGrad;
+  ctx.lineWidth = recentP0 || recentP1 ? 22 : 14;
+  ctx.globalAlpha = 0.62;
+  ctx.beginPath();
+  poly.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
+  ctx.stroke();
+
+  // 两侧跃动电弧枝杈
+  ctx.globalAlpha = 0.85;
+  for (let i = 2; i < poly.length - 2; i += 2) {
+    const pt = poly[i];
+    const dir = (i + Math.floor(state.frame / 3)) % 2 === 0 ? 1 : -1;
+    const len = 34 + ((state.frame * 13 + i * 29) % 44);
+    const midX = pt.x + dir * len * 0.55;
+    const midY = pt.y + Math.sin(state.frame * 0.9 + i) * 22;
+    const endX = pt.x + dir * len;
+    const endY = midY + Math.cos(state.frame * 0.7 - i) * 24;
+    ctx.strokeStyle = dir < 0 ? leftTheme.secondary : rightTheme.secondary;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(pt.x, pt.y);
+    ctx.lineTo(midX, midY);
+    ctx.lineTo(endX, endY);
+    ctx.stroke();
+  }
+
+  // 纯白裂痕核心
+  ctx.globalAlpha = 0.96;
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = recentP0 || recentP1 ? 5.5 : 3.6;
+  ctx.beginPath();
+  poly.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
+  ctx.stroke();
+
+  // 3. 中央对撞奇点球与十字光耀
+  const orbR = 34 + Math.sin(state.frame * 0.6) * 5 + (recentP0 || recentP1 ? 18 : 0);
+  const orbGrad = ctx.createRadialGradient(riftX, coreY, 4, riftX, coreY, orbR * 2.1);
+  orbGrad.addColorStop(0, '#FFFFFF');
+  orbGrad.addColorStop(0.35, clash.balance >= 0 ? leftTheme.primary : rightTheme.primary);
+  orbGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = orbGrad;
+  ctx.beginPath();
+  ctx.arc(riftX, coreY, orbR * 2.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 2.4;
+  const flareLen = orbR * 2.3;
+  ctx.beginPath();
+  ctx.moveTo(riftX - flareLen, coreY);
+  ctx.lineTo(riftX + flareLen, coreY);
+  ctx.moveTo(riftX, coreY - flareLen * 0.85);
+  ctx.lineTo(riftX, coreY + flareLen * 0.85);
+  ctx.stroke();
+
+  // 4. 结算定格瞬间白闪
+  if (clash.phase === 'resolving') {
+    const prog = clash.remainingFrames / Math.max(1, clash.maxFrames);
+    ctx.fillStyle = `rgba(255, 255, 255, ${0.42 * prog})`;
+    ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+  }
+  ctx.restore();
+}
+
+let lastDomainClashParticleFrame = -1;
+const domainClashSeenEffects = new Set<number>();
+
+function stepDomainClashParticles(state: GameState): void {
+  if (state.frame === lastDomainClashParticleFrame) return;
+  if (state.frame < lastDomainClashParticleFrame) {
+    domainClashSeenEffects.clear();
+  }
+  lastDomainClashParticleFrame = state.frame;
+
+  const clash = state.domainClash;
+  const [f0, f1] = state.fighters;
+  const leftTheme = getDomainClashTheme(f0);
+  const rightTheme = getDomainClashTheme(f1);
+
+  if (clash && clash.phase === 'active' && state.frame % 2 === 0) {
+    const riftX = Math.max(48, Math.min(STAGE_WIDTH - 48, STAGE_WIDTH * (0.5 + clash.balance * 0.34)));
+    emitDomainClashRiftSparks(riftX, STAGE_HEIGHT, leftTheme.primary, rightTheme.primary);
+  }
+
+  for (const e of state.effects) {
+    if (domainClashSeenEffects.has(e.id)) continue;
+    if (e.kind === 'domainClashPulse') {
+      domainClashSeenEffects.add(e.id);
+      emitDomainClashInjectPulse(e.x, e.y - e.z, e.color, e.facing ?? 1);
+    } else if (e.kind === 'domainClashShatter') {
+      domainClashSeenEffects.add(e.id);
+      const loserSide: 'left' | 'right' | 'both' =
+        e.facing === 1 ? 'right' : e.facing === -1 ? 'left' : 'both';
+      const loserColor =
+        loserSide === 'left'
+          ? leftTheme.primary
+          : loserSide === 'right'
+            ? rightTheme.primary
+            : '#FDE047';
+      emitDomainClashShatter(e.x, STAGE_WIDTH, STAGE_HEIGHT, loserColor, e.color, loserSide);
+    }
+  }
+  if (domainClashSeenEffects.size > 120) domainClashSeenEffects.clear();
+}
+
 function drawCatDomainStage(
   ctx: CanvasRenderingContext2D,
   caster: Fighter,
   frame: number,
+  clashMode = false,
 ): void {
-  const fade = Math.min(1, caster.domainFrames / 20);
+  const fade = clashMode ? 1 : Math.min(1, caster.domainFrames / 20);
   ctx.save();
 
   // 1. 深靛紫夜樱天空
@@ -2345,8 +2686,9 @@ function drawSpatialDomainStage(
   ctx: CanvasRenderingContext2D,
   caster: Fighter,
   frame: number,
+  clashMode = false,
 ): void {
-  const fade = Math.min(1, caster.domainFrames / 20);
+  const fade = clashMode ? 1 : Math.min(1, caster.domainFrames / 20);
   ctx.save();
 
   // 深邃冷峻银黑/暗紫裂空穹顶
@@ -2422,18 +2764,20 @@ function drawSpatialDomainStage(
   ctx.lineTo(STAGE_WIDTH, ARENA_MIN_Y);
   ctx.stroke();
 
-  // 顶部冷冽领域标牌
-  const remainSec = (caster.domainFrames / 60).toFixed(1);
-  ctx.globalAlpha = 0.9 * fade;
-  ctx.fillStyle = 'rgba(10, 9, 26, 0.72)';
-  ctx.fillRect(STAGE_WIDTH / 2 - 148, 84, 296, 26);
-  ctx.strokeStyle = '#7DD3FC';
-  ctx.lineWidth = 1.2;
-  ctx.strokeRect(STAGE_WIDTH / 2 - 148, 84, 296, 26);
-  ctx.fillStyle = '#E0F2FE';
-  ctx.font = '700 13px "Segoe UI", "Microsoft YaHei", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(`领域展开 · 千系裂空   ${remainSec}s`, STAGE_WIDTH / 2, 101);
+  // 顶部冷冽领域标牌（对抗半屏模式下隐藏单人标牌，由中央拔河 HUD 接管）
+  if (!clashMode) {
+    const remainSec = (caster.domainFrames / 60).toFixed(1);
+    ctx.globalAlpha = 0.9 * fade;
+    ctx.fillStyle = 'rgba(10, 9, 26, 0.72)';
+    ctx.fillRect(STAGE_WIDTH / 2 - 148, 84, 296, 26);
+    ctx.strokeStyle = '#7DD3FC';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(STAGE_WIDTH / 2 - 148, 84, 296, 26);
+    ctx.fillStyle = '#E0F2FE';
+    ctx.font = '700 13px "Segoe UI", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`领域展开 · 千系裂空   ${remainSec}s`, STAGE_WIDTH / 2, 101);
+  }
   ctx.restore();
 }
 
@@ -2551,8 +2895,9 @@ function drawNebulaDomainStage(
   ctx: CanvasRenderingContext2D,
   caster: Fighter,
   frame: number,
+  clashMode = false,
 ): void {
-  const fade = Math.min(1, caster.domainFrames / 20);
+  const fade = clashMode ? 1 : Math.min(1, caster.domainFrames / 20);
   const nebulaColors = ['#F472B6', '#38BDF8', '#C084FC', '#FDE047', '#34D399'];
   ctx.save();
 
@@ -4367,6 +4712,47 @@ function drawForegroundEffect(
     ctx.ellipse(0, 0, 18 + p * 310, 9 + p * 130, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
+  } else if (e.kind === 'domainClashPulse') {
+    // 领域对抗注能脉冲：中心十字星芒 + 双层冲击波
+    ctx.translate(e.x, e.y - e.z);
+    const p = 1 - ratio;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = ratio * 0.92;
+    ctx.strokeStyle = e.color;
+    ctx.lineWidth = 7 * ratio + 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 26 + p * 170, 38 + p * 230, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 3 * ratio + 1;
+    ctx.beginPath();
+    ctx.moveTo(-140 * (0.4 + p), 0);
+    ctx.lineTo(140 * (0.4 + p), 0);
+    ctx.moveTo(0, -180 * (0.4 + p));
+    ctx.lineTo(0, 180 * (0.4 + p));
+    ctx.stroke();
+  } else if (e.kind === 'domainClashShatter') {
+    // 领域对抗决胜瞬间的结界碎裂爆波
+    ctx.translate(e.x, e.y - e.z);
+    const p = 1 - ratio;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = ratio;
+    const rad = 60 + p * 560;
+    const grad = ctx.createRadialGradient(0, 0, 8, 0, 0, rad);
+    grad.addColorStop(0, `rgba(255, 255, 255, ${0.95 * ratio})`);
+    grad.addColorStop(0.35, e.color);
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, rad, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 8 * ratio + 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 36 + p * 440, 0, Math.PI * 2);
+    ctx.stroke();
   } else if (e.kind === 'parryFlash') {
     // 琴吹未夜 2 技能强化招架弹反局部爆发（多层渐变辉光 + 双冲击波环 + 菱形刃框 + 锐利四芒十字，无全屏闪）
     ctx.translate(e.x, e.y - e.z);

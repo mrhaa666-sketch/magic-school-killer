@@ -355,10 +355,12 @@ export const GUMI_CHARACTER: CharacterConfig = {
   domainSkill: {
     name: '领域展开·千系裂空',
     kind: 'spatial_rift',
-    energyCost: 8,
+    energyCost: 0,
     durationFrames: 15 * FPS, // 15 秒
     weakenedDurationFrames: 0,
     cooldownFrames: 10 * FPS, // 结束进 10 秒冷却
+    initialCooldownFrames: 20 * FPS,
+    clashLossCooldownFrames: 10 * FPS,
     tickIntervalFrames: 6, // 每 0.1s 释放 1 道随机角度直线空间斩
     warningLeadFrames: 17, // 提前 ~0.28s 极细预警切线
     clawDamage: 24,

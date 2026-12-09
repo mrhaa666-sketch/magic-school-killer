@@ -1,6 +1,6 @@
 import { FPS } from '../shared/constants';
 import { getFighterMove } from '../shared/skills';
-import type { Fighter, InputFrame } from '../shared/types';
+import type { DomainClashState, Fighter, InputFrame } from '../shared/types';
 
 type TouchAction = 'attack' | 'skill1' | 'skill2' | 'skill3' | 'domain' | 'guard' | 'dash' | 'jump';
 
@@ -175,7 +175,11 @@ export class TouchInputManager {
   /**
    * 同步 1P 能量、冷却、键盘按压反馈与完美格挡反击状态到手游扇形技能轮盘上
    */
-  public syncHudState(f: Fighter, kbInput?: InputFrame): void {
+  public syncHudState(
+    f: Fighter,
+    kbInput?: InputFrame,
+    domainClash?: DomainClashState | null,
+  ): void {
     const updateBtn = (
       action: TouchAction,
       ready: boolean,
@@ -206,8 +210,8 @@ export class TouchInputManager {
           ? `直出${f.config.perfectGuardComboStep}A!`
           : f.basicAttackCooldownFrames > 0
             ? `${(f.basicAttackCooldownFrames / FPS).toFixed(1)}s`
-            : isWeakened
-              ? '3A'
+            : isWeakened && f.config.domainSkill
+              ? `${f.config.domainSkill.maxBasicComboWhenWeakened}A`
               : '5A',
       hasCounter3A || hasCounter,
       Boolean(kbInput?.attack),
@@ -217,10 +221,11 @@ export class TouchInputManager {
     const s2Cost = getFighterMove(f, 'skill2').energyCost;
     const s3Cost = getFighterMove(f, 'skill3').energyCost;
 
+    const weakTag = f.config.id === 'chen' ? '失爪' : '虚弱';
     updateBtn(
       'skill1',
       !isWeakened && f.cooldowns.skill1 === 0 && f.energy >= s1Cost,
-      isWeakened ? '失爪' : f.cooldowns.skill1 > 0 ? `${(f.cooldowns.skill1 / FPS).toFixed(1)}s` : `${s1Cost}能`,
+      isWeakened ? weakTag : f.cooldowns.skill1 > 0 ? `${(f.cooldowns.skill1 / FPS).toFixed(1)}s` : `${s1Cost}能`,
       false,
       Boolean(kbInput?.skill1),
     );
@@ -228,7 +233,7 @@ export class TouchInputManager {
     updateBtn(
       'skill2',
       !isWeakened && f.cooldowns.skill2 === 0 && f.energy >= s2Cost,
-      isWeakened ? '失爪' : f.cooldowns.skill2 > 0 ? `${(f.cooldowns.skill2 / FPS).toFixed(1)}s` : `${s2Cost}能`,
+      isWeakened ? weakTag : f.cooldowns.skill2 > 0 ? `${(f.cooldowns.skill2 / FPS).toFixed(1)}s` : `${s2Cost}能`,
       false,
       Boolean(kbInput?.skill2),
     );
@@ -236,7 +241,7 @@ export class TouchInputManager {
     updateBtn(
       'skill3',
       !isWeakened && f.cooldowns.skill3 === 0 && f.energy >= s3Cost,
-      isWeakened ? '失爪' : f.cooldowns.skill3 > 0 ? `${(f.cooldowns.skill3 / FPS).toFixed(1)}s` : `${s3Cost}能`,
+      isWeakened ? weakTag : f.cooldowns.skill3 > 0 ? `${(f.cooldowns.skill3 / FPS).toFixed(1)}s` : `${s3Cost}能`,
       false,
       Boolean(kbInput?.skill3),
     );
@@ -246,20 +251,35 @@ export class TouchInputManager {
       const spec = f.config.domainSkill;
       domainBtn.classList.toggle('hidden', !spec);
       if (spec) {
-        const ready =
-          f.domainFrames === 0 &&
-          f.weakenedFrames === 0 &&
-          f.domainCooldownFrames === 0 &&
-          f.energy >= spec.energyCost;
-        const subText =
-          f.domainFrames > 0
-            ? `${(f.domainFrames / FPS).toFixed(0)}s`
-            : f.weakenedFrames > 0
-              ? `虚弱${(f.weakenedFrames / FPS).toFixed(0)}s`
-              : f.domainCooldownFrames > 0
-                ? `${(f.domainCooldownFrames / FPS).toFixed(1)}s`
-                : `${spec.energyCost}能`;
-        updateBtn('domain', ready, subText, f.domainFrames > 0, Boolean(kbInput?.domain));
+        const clash = domainClash ?? null;
+        const totalEn = f.energy + f.bonusEnergy;
+        if (clash) {
+          const canInject = clash.phase === 'active' && totalEn >= 1;
+          updateBtn(
+            'domain',
+            canInject,
+            clash.phase === 'active' ? '注能' : '结算',
+            clash.phase === 'active',
+            Boolean(kbInput?.domain),
+          );
+        } else {
+          const ready =
+            f.domainFrames === 0 &&
+            f.weakenedFrames === 0 &&
+            f.domainCooldownFrames === 0 &&
+            totalEn >= spec.energyCost;
+          const subText =
+            f.domainFrames > 0
+              ? `${(f.domainFrames / FPS).toFixed(0)}s`
+              : f.weakenedFrames > 0
+                ? `虚弱${(f.weakenedFrames / FPS).toFixed(0)}s`
+                : f.domainCooldownFrames > 0
+                  ? `${(f.domainCooldownFrames / FPS).toFixed(1)}s`
+                  : spec.energyCost > 0
+                    ? `${spec.energyCost}能`
+                    : '就绪';
+          updateBtn('domain', ready, subText, f.domainFrames > 0, Boolean(kbInput?.domain));
+        }
       }
     }
 

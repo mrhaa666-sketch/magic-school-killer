@@ -68,6 +68,7 @@ import {
   PUSHBOX_MIN_SEP,
   PUSHBOX_SOFT_FACTOR,
   ROUND_TIME_FRAMES,
+  STAGE_WIDTH,
   SUBSTITUTION_BEHIND_OFFSET_X,
   SUBSTITUTION_COOLDOWN_PVE,
   SUBSTITUTION_COOLDOWN_PVP,
@@ -85,6 +86,7 @@ import type {
   BufferedAction,
   CharacterConfig,
   DifficultyTier,
+  DomainClashState,
   EffectKind,
   Facing,
   Fighter,
@@ -96,6 +98,13 @@ import type {
   SkillId,
   SkillMove,
 } from './types';
+
+const DOMAIN_INITIAL_COOLDOWN_FRAMES = 20 * FPS;
+const DOMAIN_CLASH_DURATION_FRAMES = 3 * FPS;
+const DOMAIN_CLASH_RESOLVE_FRAMES = 24;
+const DOMAIN_CLASH_LOSS_WEAKENED_FRAMES = 10 * FPS;
+const DOMAIN_CLASH_DRAW_WEAKENED_FRAMES = 4 * FPS;
+const WEAKENED_MOVE_SPEED_MULT = 0.85;
 
 export function createEmptyInput(): InputFrame {
   return {
@@ -155,7 +164,9 @@ function createFighter(
     domainFrames: 0,
     maxDomainFrames: 0,
     domainTickTimer: 0,
-    domainCooldownFrames: 0,
+    domainCooldownFrames: config.domainSkill
+      ? (config.domainSkill.initialCooldownFrames ?? DOMAIN_INITIAL_COOLDOWN_FRAMES)
+      : 0,
     weakenedFrames: 0,
     maxWeakenedFrames: 0,
     danmakuHitCooldown: 0,
@@ -315,6 +326,7 @@ export function createInitialGameState(
     warningZones: [],
     spatialSlashes: [],
     effects: [],
+    domainClash: null,
     nextEntityId: 1,
     winner: null,
     prevInputs: [createEmptyInput(), createEmptyInput()],
@@ -448,22 +460,32 @@ function pickMaomaoStarColor(f: Fighter, seed: number): { color: string; coreCol
   };
 }
 
-function tryStartDomain(state: GameState, f: Fighter): boolean {
+function getDomainAccentColor(f: Fighter): string {
+  const kind = f.config.domainSkill?.kind;
+  if (kind === 'spatial_rift') return '#A78BFA';
+  if (kind === 'star_nebula') return '#F472B6';
+  return '#f4b6c2';
+}
+
+function canCastDomainNow(f: Fighter): boolean {
   const spec = f.config.domainSkill;
   if (!spec) return false;
   if (f.domainFrames > 0 || f.weakenedFrames > 0 || f.domainCooldownFrames > 0) return false;
   if (getTotalEnergy(f) < spec.energyCost) return false;
-
-  const canCastState =
+  return (
     f.state === 'idle' ||
     f.state === 'move' ||
     f.state === 'guard' ||
     (f.state === 'attack' &&
       f.currentSkill !== null &&
       f.currentSkill.startsWith('atk') &&
-      f.stateFrame >= getFighterMove(f, f.currentSkill).cancelStart);
-  if (!canCastState) return false;
+      f.stateFrame >= getFighterMove(f, f.currentSkill).cancelStart)
+  );
+}
 
+function activateDomainNow(state: GameState, f: Fighter): void {
+  const spec = f.config.domainSkill;
+  if (!spec) return;
   const isStarNebula = spec.kind === 'star_nebula';
   const isSpatialRift = spec.kind === 'spatial_rift';
   spendEnergy(f, spec.energyCost);
@@ -478,20 +500,229 @@ function tryStartDomain(state: GameState, f: Fighter): boolean {
 
   state.hitstopFrames = Math.max(state.hitstopFrames, 12);
   state.screenShake = Math.max(state.screenShake, 10);
+  const secs = Math.round(spec.durationFrames / FPS);
   if (isSpatialRift) {
-    const secs = Math.round(spec.durationFrames / FPS);
     pushEffect(state, 'spatialDomainBurst', f.x, f.y, f.z + 64, 36, '#A78BFA', spec.name);
     pushEffect(state, 'domainBurst', f.x, f.y, f.z + 60, 34, '#7DD3FC', spec.name);
     pushEffect(state, 'floatingText', f.x, f.y, f.z + 150, 48, '#E0F2FE', `${spec.name}! ${secs}s`);
   } else if (isStarNebula) {
     pushEffect(state, 'nebulaBurst', f.x, f.y, f.z + 64, 36, '#F472B6', spec.name);
     pushEffect(state, 'domainBurst', f.x, f.y, f.z + 60, 34, '#38BDF8', spec.name);
-    pushEffect(state, 'floatingText', f.x, f.y, f.z + 150, 46, '#FDE047', `${spec.name}! 15s`);
+    pushEffect(state, 'floatingText', f.x, f.y, f.z + 150, 46, '#FDE047', `${spec.name}! ${secs}s`);
   } else {
     pushEffect(state, 'domainBurst', f.x, f.y, f.z + 60, 34, '#f4b6c2', spec.name);
     pushEffect(state, 'skill3Flash', f.x, f.y, f.z + 60, 32, '#f4b6c2', spec.name);
-    pushEffect(state, 'floatingText', f.x, f.y, f.z + 150, 44, '#fbcfe8', `${spec.name}! 15s`);
+    pushEffect(state, 'floatingText', f.x, f.y, f.z + 150, 44, '#fbcfe8', `${spec.name}! ${secs}s`);
   }
+}
+
+function startDomainClash(state: GameState, priorDomainOwner: PlayerId | null): void {
+  const [f0, f1] = state.fighters;
+  if (!f0.config.domainSkill || !f1.config.domainSkill) return;
+
+  // 清空场上飞行道具、预警与空间斩，确保双方专心对波不受偷袭
+  state.projectiles.length = 0;
+  state.warningZones.length = 0;
+  state.spatialSlashes.length = 0;
+
+  for (const f of state.fighters) {
+    f.domainFrames = 0;
+    f.maxDomainFrames = 0;
+    f.domainTickTimer = 0;
+    f.dashFrames = 0;
+    f.vx = 0;
+    f.vy = 0;
+    f.vz = 0;
+    f.z = 0;
+    f.bufferedAction = null;
+    f.bufferTimer = 0;
+    f.invincibleFrames = Math.max(
+      f.invincibleFrames,
+      DOMAIN_CLASH_DURATION_FRAMES + DOMAIN_CLASH_RESOLVE_FRAMES + 20,
+    );
+    enterState(f, 'idle');
+  }
+  f0.facing = 1;
+  f1.facing = -1;
+
+  state.domainClash = {
+    phase: 'active',
+    remainingFrames: DOMAIN_CLASH_DURATION_FRAMES,
+    maxFrames: DOMAIN_CLASH_DURATION_FRAMES,
+    spentEnergy: [0, 0],
+    lastInjectFrame: [-999, -999],
+    balance: 0,
+    winner: null,
+    priorDomainOwner,
+  };
+
+  state.hitstopFrames = Math.max(state.hitstopFrames, 10);
+  state.screenShake = Math.max(state.screenShake, 14);
+  pushEffect(state, 'domainClashPulse', STAGE_WIDTH / 2, 515, 95, 28, '#FFFFFF', '领域对抗');
+  pushEffect(state, 'floatingText', STAGE_WIDTH / 2, 460, 160, 42, '#FEF08A', '领域对抗!');
+}
+
+function finalizeDomainClash(state: GameState, clash: DomainClashState): void {
+  state.domainClash = null;
+
+  for (const f of state.fighters) {
+    f.invincibleFrames = Math.max(f.invincibleFrames, 18);
+    f.bufferedAction = null;
+    f.bufferTimer = 0;
+    enterState(f, 'idle');
+  }
+
+  if (clash.winner === 'draw') {
+    for (const f of state.fighters) {
+      const spec = f.config.domainSkill;
+      f.weakenedFrames = DOMAIN_CLASH_DRAW_WEAKENED_FRAMES;
+      f.maxWeakenedFrames = DOMAIN_CLASH_DRAW_WEAKENED_FRAMES;
+      f.nextBasicComboIndex = 0;
+      f.basicComboResetTimer = 0;
+      const baseCd = spec?.clashLossCooldownFrames ?? spec?.cooldownFrames ?? 12 * FPS;
+      f.domainCooldownFrames = Math.round(baseCd / 2);
+    }
+    pushEffect(state, 'floatingText', STAGE_WIDTH / 2, 480, 155, 48, '#FDE047', '结界同碎 · 短虚弱 4s!');
+    return;
+  }
+
+  if (clash.winner === 0 || clash.winner === 1) {
+    const winner = state.fighters[clash.winner];
+    const loser = state.fighters[clash.winner === 0 ? 1 : 0];
+    const loserSpec = loser.config.domainSkill;
+
+    // 败者：结界崩碎，进入 10s 虚弱期 + 常规冷却
+    loser.weakenedFrames = DOMAIN_CLASH_LOSS_WEAKENED_FRAMES;
+    loser.maxWeakenedFrames = DOMAIN_CLASH_LOSS_WEAKENED_FRAMES;
+    loser.nextBasicComboIndex = 0;
+    loser.basicComboResetTimer = 0;
+    loser.domainCooldownFrames =
+      loserSpec?.clashLossCooldownFrames ?? loserSpec?.cooldownFrames ?? 12 * FPS;
+
+    const weakText = loser.config.id === 'chen' ? '失爪虚弱 10s!' : '领域崩碎 · 虚弱 10s!';
+    pushEffect(state, 'floatingText', loser.x, loser.y, loser.z + 145, 50, '#FB7185', weakText);
+
+    // 胜者：压碎对手并展开自己的领域
+    activateDomainNow(state, winner);
+  }
+}
+
+function stepDomainClash(
+  state: GameState,
+  input0: InputFrame,
+  input1: InputFrame,
+): void {
+  const clash = state.domainClash;
+  if (!clash) return;
+  const [f0, f1] = state.fighters;
+
+  // 双方在冲击波下退至左右对峙点，保持定身蓄力姿态
+  const targetX0 = 330;
+  const targetX1 = STAGE_WIDTH - 330;
+  const targetY = 515;
+  f0.x += (targetX0 - f0.x) * 0.24;
+  f1.x += (targetX1 - f1.x) * 0.24;
+  f0.y += (targetY - f0.y) * 0.24;
+  f1.y += (targetY - f1.y) * 0.24;
+  f0.z = 0;
+  f1.z = 0;
+  f0.vx = 0;
+  f0.vy = 0;
+  f0.vz = 0;
+  f1.vx = 0;
+  f1.vy = 0;
+  f1.vz = 0;
+  f0.facing = 1;
+  f1.facing = -1;
+  f0.state = 'idle';
+  f1.state = 'idle';
+  f0.stateFrame++;
+  f1.stateFrame++;
+
+  if (clash.phase === 'active') {
+    const inputs: [InputFrame, InputFrame] = [input0, input1];
+    for (let p = 0 as PlayerId; p <= 1; p = (p + 1) as PlayerId) {
+      const pressed = inputs[p].domain && !state.prevInputs[p].domain;
+      const fighter = state.fighters[p];
+      if (pressed && getTotalEnergy(fighter) >= 1) {
+        spendEnergy(fighter, 1);
+        clash.spentEnergy[p] += 1;
+        clash.lastInjectFrame[p] = state.frame;
+        state.screenShake = Math.max(state.screenShake, 7.5);
+        const riftX = STAGE_WIDTH * (0.5 + clash.balance * 0.34);
+        pushEffect(
+          state,
+          'domainClashPulse',
+          riftX,
+          targetY,
+          100,
+          18,
+          getDomainAccentColor(fighter),
+          `+1`,
+          p === 0 ? 1 : -1,
+        );
+      }
+    }
+
+    const diff = clash.spentEnergy[0] - clash.spentEnergy[1];
+    const targetBalance = clamp(diff / 5, -0.82, 0.82);
+    clash.balance += (targetBalance - clash.balance) * 0.18;
+
+    clash.remainingFrames--;
+    if (clash.remainingFrames <= 0) {
+      if (clash.spentEnergy[0] > clash.spentEnergy[1]) {
+        clash.winner = 0;
+      } else if (clash.spentEnergy[1] > clash.spentEnergy[0]) {
+        clash.winner = 1;
+      } else {
+        clash.winner = 'draw';
+      }
+      clash.phase = 'resolving';
+      clash.remainingFrames = DOMAIN_CLASH_RESOLVE_FRAMES;
+      clash.maxFrames = DOMAIN_CLASH_RESOLVE_FRAMES;
+      state.screenShake = 18;
+
+      const riftX = STAGE_WIDTH * (0.5 + clash.balance * 0.34);
+      const shatterColor =
+        clash.winner === 0
+          ? getDomainAccentColor(f0)
+          : clash.winner === 1
+            ? getDomainAccentColor(f1)
+            : '#FEF08A';
+      pushEffect(
+        state,
+        'domainClashShatter',
+        riftX,
+        targetY,
+        95,
+        DOMAIN_CLASH_RESOLVE_FRAMES + 8,
+        shatterColor,
+        clash.winner === 'draw' ? '结界同碎!' : '领域压制!',
+        clash.winner === 0 ? 1 : clash.winner === 1 ? -1 : undefined,
+      );
+    }
+  } else {
+    const endTarget = clash.winner === 0 ? 1.15 : clash.winner === 1 ? -1.15 : 0;
+    clash.balance += (endTarget - clash.balance) * 0.24;
+    clash.remainingFrames--;
+    if (clash.remainingFrames <= 0) {
+      finalizeDomainClash(state, clash);
+    }
+  }
+}
+
+function tryStartDomain(state: GameState, f: Fighter): boolean {
+  if (state.domainClash) return false;
+  if (!canCastDomainNow(f)) return false;
+
+  const opp = state.fighters[f.id === 0 ? 1 : 0];
+  // 对手正处于领域展开期间且双方均具备领域技：触发领域对抗！
+  if (opp.domainFrames > 0 && opp.config.domainSkill) {
+    startDomainClash(state, opp.id);
+    return true;
+  }
+
+  activateDomainNow(state, f);
   return true;
 }
 
@@ -2053,7 +2284,7 @@ function updateFighter(
         f.z + 135,
         36,
         '#bae6fd',
-        '猫爪回归!',
+        f.config.id === 'chen' ? '猫爪回归!' : '虚弱解除!',
       );
     }
   }
@@ -2265,7 +2496,8 @@ function updateFighter(
         f.vx = f.dashVx;
         f.vy = f.dashVy;
       } else if (input.moveX !== 0 || input.moveY !== 0) {
-        const speedMult = aggregateBuffStats(f).moveSpeedMult * f.pveMoveSpeedMult;
+        const weakSpeedMult = f.weakenedFrames > 0 ? WEAKENED_MOVE_SPEED_MULT : 1;
+        const speedMult = aggregateBuffStats(f).moveSpeedMult * f.pveMoveSpeedMult * weakSpeedMult;
         f.state = 'move';
         f.vx = input.moveX * MOVE_SPEED_X * speedMult;
         f.vy = input.moveY * MOVE_SPEED_Y * speedMult;
@@ -2291,7 +2523,8 @@ function updateFighter(
         f.vx = f.dashVx;
         f.vy = f.dashVy;
       } else {
-        const speedMult = aggregateBuffStats(f).moveSpeedMult * f.pveMoveSpeedMult;
+        const weakSpeedMult = f.weakenedFrames > 0 ? WEAKENED_MOVE_SPEED_MULT : 1;
+        const speedMult = aggregateBuffStats(f).moveSpeedMult * f.pveMoveSpeedMult * weakSpeedMult;
         if (input.moveX !== 0) {
           f.vx = input.moveX * AIR_MOVE_SPEED_X * speedMult;
           f.facing = input.moveX;
@@ -4491,6 +4724,34 @@ export function stepGame(
     state.prevInputs[0] = { ...input0 };
     state.prevInputs[1] = { ...input1 };
     return;
+  }
+
+  // 领域对抗进行中：双方定身对波注能，暂停常规战斗与回合计时
+  if (state.domainClash) {
+    stepDomainClash(state, input0, input1);
+    state.prevInputs[0] = { ...input0 };
+    state.prevInputs[1] = { ...input1 };
+    return;
+  }
+
+  // 同帧双领域对开检测：双方均具备领域技且同帧触发时直接切入领域对抗
+  if (state.winner === null) {
+    const [f0, f1] = state.fighters;
+    const p0WantsDomain =
+      (input0.domain && !state.prevInputs[0].domain) || f0.bufferedAction === 'domain';
+    const p1WantsDomain =
+      (input1.domain && !state.prevInputs[1].domain) || f1.bufferedAction === 'domain';
+    if (
+      p0WantsDomain &&
+      p1WantsDomain &&
+      canCastDomainNow(f0) &&
+      canCastDomainNow(f1)
+    ) {
+      startDomainClash(state, null);
+      state.prevInputs[0] = { ...input0 };
+      state.prevInputs[1] = { ...input1 };
+      return;
+    }
   }
 
   if (state.winner === null) {

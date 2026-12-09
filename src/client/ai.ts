@@ -251,6 +251,30 @@ export function computeAiInput(state: GameState, playerId: PlayerId = 1): InputF
   const mem = getMemory(playerId, state.frame);
   const f = state.frame + playerId * 11;
   const diff = getDifficultyProfile(state.difficulty);
+
+  // 0. 领域对抗期间：按难度与剩余能量主动点按领域键注能拔河（仅在上升沿脉冲触发）
+  if (state.domainClash) {
+    const clash = state.domainClash;
+    const totalEn = ai.energy + ai.bonusEnergy;
+    if (clash.phase === 'active' && totalEn >= 1) {
+      const mySpent = clash.spentEnergy[playerId];
+      const oppSpent = clash.spentEnergy[enemyId];
+      const desiredLead =
+        state.difficulty === 'reverser' ? 2 : state.difficulty === 'insider' ? 1 : 0;
+      const maxBudget =
+        state.difficulty === 'reverser' ? 12 : state.difficulty === 'insider' ? 7 : 4;
+      const tapInterval =
+        state.difficulty === 'reverser' ? 10 : state.difficulty === 'insider' ? 16 : 26;
+      const urgentCatchup = clash.remainingFrames <= 42 && mySpent <= oppSpent;
+      const wantMore =
+        mySpent < maxBudget &&
+        (mySpent < oppSpent + desiredLead || urgentCatchup || (mySpent === 0 && clash.remainingFrames < 155));
+      if (wantMore && f % (urgentCatchup ? Math.max(6, Math.floor(tapInterval * 0.6)) : tapInterval) === 0) {
+        input.domain = true;
+      }
+    }
+    return input;
+  }
   // 按三档难度动态调整 AI 决策周期：初心者更慢更宽容，逆转者更果断高压
   const attackMod = Math.max(3, Math.round(7 * diff.aiAttackIntervalScale));
   const comboMod = Math.max(2, Math.round(4 * diff.aiAttackIntervalScale));
@@ -521,18 +545,24 @@ export function computeAiInput(state: GameState, playerId: PlayerId = 1): InputF
     return input;
   }
 
-  // 4.5 独立领域技（如泷泽辰「领域·猫野大行军」/ 朝凪猫猫「领域展开·星云迸发」：能量满 8 且未冷却/虚弱时择机展开）
+  // 4.5 独立领域技（0 能量消耗 + 初始冷却；若对手已开领域且己方有能量，优先反开触发领域对抗）
   if (
     ai.config.domainSkill &&
     ai.domainFrames === 0 &&
     ai.weakenedFrames === 0 &&
     ai.domainCooldownFrames === 0 &&
-    ai.energy >= ai.config.domainSkill.energyCost &&
-    absX < 580 &&
-    f % Math.max(20, Math.round(45 / diff.aiSkillAggressionScale)) === 0
+    ai.energy + ai.bonusEnergy >= ai.config.domainSkill.energyCost
   ) {
-    input.domain = true;
-    return input;
+    const oppDomainActive = target.domainFrames > 0 && Boolean(target.config.domainSkill);
+    const shouldCounterClash = oppDomainActive && ai.energy + ai.bonusEnergy >= 2 && f % 14 === 0;
+    const shouldNormalOpen =
+      !oppDomainActive &&
+      absX < 620 &&
+      f % Math.max(18, Math.round(38 / diff.aiSkillAggressionScale)) === 0;
+    if (shouldCounterClash || shouldNormalOpen) {
+      input.domain = true;
+      return input;
+    }
   }
 
   // 5. 释放 3 技能大招（虚弱期禁技）

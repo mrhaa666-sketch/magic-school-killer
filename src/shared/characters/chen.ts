@@ -343,9 +343,12 @@ export const CHEN_CHARACTER: CharacterConfig = {
   },
   domainSkill: {
     name: '领域·猫野大行军',
-    energyCost: 8,
+    energyCost: 0,
     durationFrames: 15 * FPS,
     weakenedDurationFrames: 15 * FPS,
+    cooldownFrames: 15 * FPS,
+    initialCooldownFrames: 20 * FPS,
+    clashLossCooldownFrames: 15 * FPS,
     tickIntervalFrames: Math.round(0.5 * FPS),
     warningLeadFrames: Math.round(0.5 * FPS),
     clawDamage: 38,

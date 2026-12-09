@@ -431,7 +431,7 @@ function loop(now: number): void {
     const myFighter = isOnlineMatch
       ? state.fighters[onlinePlayerId]
       : state.fighters[0];
-    touchManager.syncHudState(myFighter, inputManager.getPlayer1Input());
+    touchManager.syncHudState(myFighter, inputManager.getPlayer1Input(), state.domainClash);
 
     renderGame(ctx!, state, {
       showHitboxes,
