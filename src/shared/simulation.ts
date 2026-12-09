@@ -3592,8 +3592,8 @@ function resolveCombatHits(state: GameState): void {
           }
         }
         if (p.noStun) {
-          // 短时多段弹幕命中保护（4 帧 ≈ 0.067s），防止 50+ 颗贴脸一帧瞬秒
-          defender.danmakuHitCooldown = 4;
+          // 短时多段弹幕命中保护（6 帧 = 0.1s），防止海量星幕与领域弹幕高频蹭血瞬融
+          defender.danmakuHitCooldown = 6;
         }
         if (p.isDanmaku && wasPerfectGuard) {
           defender.energy = roundEnergy(Math.min(defender.maxEnergy, defender.energy + 0.5));
@@ -3745,23 +3745,23 @@ function resolveCombatHits(state: GameState): void {
             : wz.noStun
               ? 2.5
               : isStarMeteor
-                ? 5.5
+                ? 4.2
                 : 5.0,
-          launchZ: isRootSpike ? (wz.launchZ ?? 9.0) : isStarMeteor ? 6.5 : 0,
+          launchZ: isRootSpike ? (wz.launchZ ?? 9.0) : 0,
           hitstun: isRootSpike
             ? (wz.hitstun ?? 28)
             : wz.noStun
               ? 0
               : isStarMeteor
-                ? 18
+                ? 8
                 : 8,
           noStun: isRootSpike ? false : Boolean(wz.noStun),
-          hitstop: isRootSpike ? 7 : wz.noStun ? 2 : isStarMeteor ? 4 : 2,
-          protectionGain: isRootSpike ? (wz.protectionGain ?? 16) : isStarMeteor ? 6 : 0,
+          hitstop: isRootSpike ? 7 : wz.noStun ? 2 : isStarMeteor ? 2 : 2,
+          protectionGain: isRootSpike ? (wz.protectionGain ?? 16) : isStarMeteor ? 4 : 0,
           energyGainMultiplier: 0,
           flatEnergyGain: 0,
           canHitGround: true,
-          shake: isRootSpike ? 8 : isStarMeteor ? 6 : isCatClaw ? 5 : 4,
+          shake: isRootSpike ? 8 : isStarMeteor ? 5 : isCatClaw ? 5 : 4,
         };
         applyHit(state, attacker, defender, blastMove, wz.x, wz.y, 40, wz.x);
       }
