@@ -167,6 +167,7 @@ function createFighter(
     domainCooldownFrames: config.domainSkill
       ? (config.domainSkill.initialCooldownFrames ?? DOMAIN_INITIAL_COOLDOWN_FRAMES)
       : 0,
+    domainTentacleToggle: false,
     weakenedFrames: 0,
     maxWeakenedFrames: 0,
     danmakuHitCooldown: 0,
@@ -325,6 +326,7 @@ export function createInitialGameState(
     summons: [],
     warningZones: [],
     spatialSlashes: [],
+    shadowPools: [],
     effects: [],
     domainClash: null,
     nextEntityId: 1,
@@ -462,6 +464,7 @@ function pickMaomaoStarColor(f: Fighter, seed: number): { color: string; coreCol
 
 function getDomainAccentColor(f: Fighter): string {
   const kind = f.config.domainSkill?.kind;
+  if (kind === 'shadow_moon') return '#9D6BF0';
   if (kind === 'spatial_rift') return '#A78BFA';
   if (kind === 'star_nebula') return '#F472B6';
   return '#f4b6c2';
@@ -488,10 +491,12 @@ function activateDomainNow(state: GameState, f: Fighter): void {
   if (!spec) return;
   const isStarNebula = spec.kind === 'star_nebula';
   const isSpatialRift = spec.kind === 'spatial_rift';
+  const isShadowMoon = spec.kind === 'shadow_moon';
   spendEnergy(f, spec.energyCost);
   f.domainFrames = spec.durationFrames;
   f.maxDomainFrames = spec.durationFrames;
-  f.domainTickTimer = isSpatialRift ? 10 : isStarNebula ? 18 : 15;
+  f.domainTickTimer = isSpatialRift ? 10 : isStarNebula ? 18 : isShadowMoon ? 24 : 15;
+  f.domainTentacleToggle = false;
   f.dashFrames = 0;
   f.vx = 0;
   f.vy = 0;
@@ -501,7 +506,11 @@ function activateDomainNow(state: GameState, f: Fighter): void {
   state.hitstopFrames = Math.max(state.hitstopFrames, 12);
   state.screenShake = Math.max(state.screenShake, 10);
   const secs = Math.round(spec.durationFrames / FPS);
-  if (isSpatialRift) {
+  if (isShadowMoon) {
+    pushEffect(state, 'shadowDomainBurst', f.x, f.y, f.z + 64, 38, '#9D6BF0', spec.name);
+    pushEffect(state, 'domainBurst', f.x, f.y, f.z + 60, 34, '#7C3AED', spec.name);
+    pushEffect(state, 'floatingText', f.x, f.y, f.z + 150, 48, '#DDD6FE', `${spec.name}! ${secs}s`);
+  } else if (isSpatialRift) {
     pushEffect(state, 'spatialDomainBurst', f.x, f.y, f.z + 64, 36, '#A78BFA', spec.name);
     pushEffect(state, 'domainBurst', f.x, f.y, f.z + 60, 34, '#7DD3FC', spec.name);
     pushEffect(state, 'floatingText', f.x, f.y, f.z + 150, 48, '#E0F2FE', `${spec.name}! ${secs}s`);
@@ -523,6 +532,7 @@ function startDomainClash(state: GameState, priorDomainOwner: PlayerId | null): 
   // 清空场上飞行道具、预警与空间斩，确保双方专心对波不受偷袭
   state.projectiles.length = 0;
   state.warningZones.length = 0;
+  state.shadowPools.length = 0;
   state.spatialSlashes.length = 0;
 
   for (const f of state.fighters) {
@@ -2147,6 +2157,7 @@ function updateFighter(
     const spec = f.config.domainSkill;
     const isStarNebula = spec.kind === 'star_nebula';
     const isSpatialRift = spec.kind === 'spatial_rift';
+    const isShadowMoon = spec.kind === 'shadow_moon';
     f.domainFrames--;
     if (state.winner === null && f.state !== 'ko') {
       f.domainTickTimer--;
@@ -2154,7 +2165,32 @@ function updateFighter(
         f.domainTickTimer = spec.tickIntervalFrames;
         const opp = state.fighters[f.id === 0 ? 1 : 0];
         if (opp.state !== 'ko') {
-          if (isSpatialRift) {
+          if (isShadowMoon) {
+            // 琴吹未月「深影蚀月」：每 1.25s 在敌人附近交替冒出 穿刺触手(42伤+僵直) / 拍击触手(45伤+击退)
+            const isSlap = f.domainTentacleToggle;
+            f.domainTentacleToggle = !f.domainTentacleToggle;
+            const jitterX = (((state.frame * 37 + f.id * 97) % 51) - 25);
+            const jitterY = (((state.frame * 29 + f.id * 53) % 25) - 12);
+            const tx = clamp(opp.x + jitterX, ARENA_MIN_X + 32, ARENA_MAX_X - 32);
+            const ty = clamp(opp.y + jitterY, ARENA_MIN_Y + 14, ARENA_MAX_Y - 14);
+            state.warningZones.push({
+              id: state.nextEntityId++,
+              owner: f.id,
+              x: tx,
+              y: ty,
+              radiusX: spec.clawRadiusX,
+              radiusY: spec.clawRadiusY,
+              timer: spec.warningLeadFrames,
+              maxTimer: spec.warningLeadFrames,
+              damage: isSlap ? 45 : 42,
+              color: isSlap ? '#7C3AED' : '#9D6BF0',
+              kind: isSlap ? 'shadow_tentacle_slap' : 'shadow_tentacle_pierce',
+              hitstun: isSlap ? 14 : 18,
+              knockbackX: isSlap ? 11.5 : 3.2,
+              launchZ: isSlap ? 4.8 : 2.5,
+              protectionGain: isSlap ? 12 : 14,
+            });
+          } else if (isSpatialRift) {
             // 每 0.1s 在全图随机位置释放 1 道随机角度直线空间斩（带 0.28s 极细预警线）
             const seq = Math.floor((spec.durationFrames - f.domainFrames) / Math.max(1, spec.tickIntervalFrames));
             const h1 = ((seq * 2654435761 + state.frame * 97 + f.id * 313) >>> 0) % 10000;
@@ -2778,6 +2814,8 @@ function updateFighter(
         const isMaomao = f.config.visualStyle === 'maomao';
         const isHuihuiku = f.config.visualStyle === 'huihuiku';
         const isGumi = f.config.visualStyle === 'gumi';
+        const isWeiyue = f.config.visualStyle === 'weiyue';
+        const hasShadowStaff = isWeiyue && getBuffStacks(f, 'shadow_staff') > 0;
         const spawnX = f.x + f.facing * spec.offsetX;
         const spawnZ = f.z + spec.offsetZ;
         if (isMiyaShot) {
@@ -2801,6 +2839,7 @@ function updateFighter(
           : undefined;
         const huihuikuVisual = isHuihuiku && move.id === 'atk5' ? 'leaf_orb' : undefined;
         const gumiVisual = isGumi ? 'spatial_slash' : undefined;
+        const weiyueVisual = isWeiyue ? 'shadow_blade' : undefined;
         state.projectiles.push({
           id: state.nextEntityId++,
           owner: f.id,
@@ -2820,12 +2859,16 @@ function updateFighter(
           color: starCol ? starCol.color : spec.color,
           coreColor: starCol ? starCol.coreColor : spec.coreColor,
           isRainbow: starCol ? starCol.isRainbow : undefined,
-          visual: isMiyaShot ? 'm45a1_bullet' : (maomaoVisual ?? huihuikuVisual ?? gumiVisual),
+          visual: isMiyaShot
+            ? 'm45a1_bullet'
+            : (maomaoVisual ?? huihuikuVisual ?? gumiVisual ?? weiyueVisual),
           damageOverride: move.projectileDamageOverride,
           moveOverride: isMiyaShot ? move : undefined,
           splitOnEnd: move.starSplitSpec ? { ...move.starSplitSpec } : undefined,
           slashAngle: isGumi ? 0 : undefined,
           slashLength: isGumi ? 112 : undefined,
+          homingMaxTurnRate: hasShadowStaff && move.id.startsWith('atk') ? 0.068 : undefined,
+          isShadowHoming: hasShadowStaff && move.id.startsWith('atk') ? true : undefined,
         });
       }
 
@@ -3054,6 +3097,215 @@ function updateFighter(
           protectionGain: rs.protectionGain,
         });
         state.screenShake = Math.max(state.screenShake, 3);
+      }
+
+      // ======================== 琴吹未月专属招式 ========================
+      // 1A：身后黑影雾气自动瞄准飞出（命中挂 5s 影蚀；影法杖期间获得追踪）
+      if (move.shadowAutoAimSpec && f.stateFrame === move.shadowAutoAimSpec.spawnFrame) {
+        const sa = move.shadowAutoAimSpec;
+        const opp = state.fighters[f.id === 0 ? 1 : 0];
+        const hasStaff = getBuffStacks(f, 'shadow_staff') > 0;
+        const spawnX = clamp(f.x + f.facing * sa.behindOffsetX, ARENA_MIN_X + 12, ARENA_MAX_X - 12);
+        const spawnY = f.y;
+        const spawnZ = f.z + sa.offsetZ;
+        let vx = f.facing * sa.speed;
+        let vy = 0;
+        let vz = 0;
+        if (opp.state !== 'ko') {
+          const dx = opp.x - spawnX;
+          const dy = opp.y - spawnY;
+          const dz = opp.z + 52 - spawnZ;
+          const dist = Math.hypot(dx, dy) || 1;
+          vx = (dx / dist) * sa.speed;
+          vy = (dy / dist) * sa.speed * 0.65;
+          vz = clamp(dz / Math.max(16, dist / sa.speed), -2.4, 2.4);
+        }
+        state.projectiles.push({
+          id: state.nextEntityId++,
+          owner: f.id,
+          skillId: move.id,
+          x: spawnX,
+          y: spawnY,
+          z: spawnZ,
+          vx,
+          vy,
+          vz: Math.abs(vz) > 0.15 ? vz : undefined,
+          facing: vx >= 0 ? 1 : -1,
+          width: sa.width,
+          height: sa.height,
+          depthY: sa.depthY,
+          life: sa.lifeFrames,
+          maxLife: sa.lifeFrames,
+          hitDone: false,
+          color: '#14121B',
+          coreColor: '#9D6BF0',
+          visual: 'shadow_mist',
+          homingMaxTurnRate: hasStaff ? 0.074 : undefined,
+          isShadowHoming: hasStaff ? true : undefined,
+        });
+        pushEffect(state, 'shadowMistBurst', spawnX, spawnY, spawnZ, 18, '#9D6BF0', undefined, f.facing);
+      }
+
+      // 3A：上方自动瞄准黑影斜坠击落（对浮空目标向下砸落）
+      if (move.shadowSkyDropSpec && f.stateFrame === move.shadowSkyDropSpec.spawnFrame) {
+        const sd = move.shadowSkyDropSpec;
+        const opp = state.fighters[f.id === 0 ? 1 : 0];
+        const hasStaff = getBuffStacks(f, 'shadow_staff') > 0;
+        const maxRange = sd.maxRangeX + (hasStaff ? 120 : 0);
+        const inRange =
+          opp.state !== 'ko' &&
+          Math.abs(opp.x - f.x) <= maxRange &&
+          Math.abs(opp.y - f.y) <= sd.maxRangeY;
+        const tx = clamp(
+          inRange ? opp.x : f.x + f.facing * sd.fallbackOffsetX,
+          ARENA_MIN_X + 24,
+          ARENA_MAX_X - 24,
+        );
+        const ty = clamp(inRange ? opp.y : f.y, ARENA_MIN_Y + 12, ARENA_MAX_Y - 12);
+        pushEffect(state, 'shadowSkyDrop', tx, ty, 0, 22, hasStaff ? '#A855F7' : '#9D6BF0', undefined, f.facing);
+        state.screenShake = Math.max(state.screenShake, 5.5);
+        if (opp.state !== 'ko') {
+          const nx = (opp.x - tx) / sd.radiusX;
+          const ny = (opp.y - ty) / sd.radiusY;
+          if (nx * nx + ny * ny <= 1.1 && opp.z < 210) {
+            const hit = applyHit(state, f, opp, move, tx, ty, Math.max(24, opp.z + 30), tx - f.facing * 24);
+            if (hit && opp.z > 8) {
+              // 强力击落浮空目标
+              opp.vz = Math.min(opp.vz, -11.5);
+            }
+          }
+        }
+      }
+
+      // 4A：五条黑影先环绕自身一圈，再依次飞出瞄准敌人（5×11伤，每条回0.4能）
+      if (move.shadowOrbitFiveSpec && f.stateFrame === move.shadowOrbitFiveSpec.spawnFrame) {
+        const os = move.shadowOrbitFiveSpec;
+        const hasStaff = getBuffStacks(f, 'shadow_staff') > 0;
+        for (let i = 0; i < os.count; i++) {
+          const baseAngle = (i / os.count) * Math.PI * 2;
+          const orbFrames = os.orbitFrames + i * os.staggerFrames;
+          state.projectiles.push({
+            id: state.nextEntityId++,
+            owner: f.id,
+            skillId: move.id,
+            x: f.x + Math.cos(baseAngle) * os.orbitRadius,
+            y: clamp(f.y + Math.sin(baseAngle) * os.orbitRadius * 0.45, ARENA_MIN_Y, ARENA_MAX_Y),
+            z: f.z + 62 + Math.sin(baseAngle) * 14,
+            vx: 0,
+            vy: 0,
+            facing: f.facing,
+            width: 30,
+            height: 28,
+            depthY: 36,
+            life: orbFrames + os.lifeFrames,
+            maxLife: orbFrames + os.lifeFrames,
+            hitDone: false,
+            color: '#14121B',
+            coreColor: '#9D6BF0',
+            visual: 'shadow_orbit',
+            damageOverride: os.damage,
+            flatEnergyGainOverride: os.flatEnergyGain,
+            orbitFrames: orbFrames,
+            orbitAngle: baseAngle,
+            orbitRadius: os.orbitRadius,
+            orbitSpeed: (Math.PI * 2) / os.orbitFrames,
+            orbitLaunchSpeed: os.launchSpeed,
+            orbitZOffset: 62 + ((i % 3) - 1) * 12,
+            orbitYScale: 0.44,
+            orbitTargetAim: true,
+            homingMaxTurnRate: hasStaff ? 0.068 : undefined,
+            isShadowHoming: hasStaff ? true : undefined,
+          });
+        }
+        pushEffect(state, 'shadowMistBurst', f.x, f.y, f.z + 60, 20, '#7C3AED', undefined, f.facing);
+      }
+
+      // 5A：以自身为中心黑影巨浪扩散（高伤 + 僵直 + 击退，完挡后可直接衔接）
+      if (move.shadowWaveSpec && f.stateFrame === move.shadowWaveSpec.triggerFrame) {
+        const sw = move.shadowWaveSpec;
+        const opp = state.fighters[f.id === 0 ? 1 : 0];
+        pushEffect(state, 'shadowWaveBurst', f.x, f.y, f.z + 24, 24, '#9D6BF0', undefined, f.facing);
+        state.screenShake = Math.max(state.screenShake, 8.5);
+        if (opp.state !== 'ko') {
+          const nx = (opp.x - f.x) / sw.radiusX;
+          const ny = (opp.y - f.y) / sw.radiusY;
+          if (nx * nx + ny * ny <= 1.08 && opp.z < 125) {
+            applyHit(state, f, opp, move, opp.x, opp.y, opp.z + 44, f.x);
+          }
+        }
+      }
+
+      // 技能 1：影法杖 — 凝聚持续 10s 的影法杖，期间普攻黑影获得追踪效果
+      if (move.shadowStaffBuffSpec && f.stateFrame === move.shadowStaffBuffSpec.triggerFrame) {
+        const sb = move.shadowStaffBuffSpec;
+        applyBuff(f, 'shadow_staff', 1, sb.durationFrames);
+        pushEffect(state, 'shadowStaffSummon', f.x, f.y, f.z + 72, 26, '#9D6BF0', undefined, f.facing);
+        pushEffect(state, 'floatingText', f.x, f.y, f.z + 144, 38, '#DDD6FE', '影法杖! 10s');
+        state.screenShake = Math.max(state.screenShake, 4);
+      }
+
+      // 技能 2：影刺十字 — 敌人脚下 0.32s 预警后大量黑影穿刺成 X 形（高伤 + 僵直）
+      if (move.shadowCrossPierceSpec && f.stateFrame === move.shadowCrossPierceSpec.spawnFrame) {
+        const sc = move.shadowCrossPierceSpec;
+        const opp = state.fighters[f.id === 0 ? 1 : 0];
+        const inRange = opp.state !== 'ko' && Math.abs(opp.x - f.x) <= sc.maxRangeX;
+        const tx = clamp(
+          inRange ? opp.x : f.x + f.facing * 260,
+          ARENA_MIN_X + 36,
+          ARENA_MAX_X - 36,
+        );
+        const ty = clamp(
+          inRange ? opp.y : f.y,
+          ARENA_MIN_Y + 14,
+          ARENA_MAX_Y - 14,
+        );
+        state.warningZones.push({
+          id: state.nextEntityId++,
+          owner: f.id,
+          x: tx,
+          y: ty,
+          radiusX: sc.radiusX,
+          radiusY: sc.radiusY,
+          timer: sc.warningLeadFrames,
+          maxTimer: sc.warningLeadFrames,
+          damage: sc.damage,
+          color: '#9D6BF0',
+          kind: 'shadow_cross',
+          hitstun: sc.hitstun,
+          knockbackX: sc.knockbackX,
+          launchZ: sc.launchZ,
+          protectionGain: sc.protectionGain,
+        });
+        state.screenShake = Math.max(state.screenShake, 3.5);
+      }
+
+      // 技能 3：暗影螺旋爆 — 3s 内螺旋染黑周围地面（踩中 24/s 低伤），结束全部向上飞出爆裂（165高伤+僵直+击退）
+      if (move.shadowSpiralBurstSpec && f.stateFrame === move.shadowSpiralBurstSpec.triggerFrame) {
+        const sp = move.shadowSpiralBurstSpec;
+        const dotPerTick = Math.round((sp.dotDamagePerSecond * sp.dotIntervalFrames) / FPS);
+        state.shadowPools.push({
+          id: state.nextEntityId++,
+          owner: f.id,
+          x: f.x,
+          y: f.y,
+          currentRadiusX: sp.maxRadiusX * 0.25,
+          currentRadiusY: sp.maxRadiusY * 0.25,
+          maxRadiusX: sp.maxRadiusX,
+          maxRadiusY: sp.maxRadiusY,
+          remainingFrames: sp.durationFrames,
+          maxFrames: sp.durationFrames,
+          dotDamagePerTick: dotPerTick,
+          dotIntervalFrames: sp.dotIntervalFrames,
+          dotTimer: 12,
+          burstDamage: sp.burstDamage,
+          burstHitstun: sp.burstHitstun,
+          burstKnockbackX: sp.burstKnockbackX,
+          burstLaunchZ: sp.burstLaunchZ,
+          burstProtectionGain: sp.burstProtectionGain,
+        });
+        pushEffect(state, 'shadowMistBurst', f.x, f.y, f.z + 32, 26, '#7C3AED', undefined, f.facing);
+        pushEffect(state, 'floatingText', f.x, f.y, f.z + 148, 36, '#C4B5FD', '暗影螺旋!');
+        state.screenShake = Math.max(state.screenShake, 6);
       }
 
       // 绘绘骷 2 技能：根脉汲取（插地瞬间保底回 60 + 每 14 帧回 40 × 5 = 260 HP，自带 1 层树藤护甲）
@@ -4142,13 +4394,53 @@ function resolveCombatHits(state: GameState): void {
       );
       p.z = attacker.z + (p.orbitZOffset ?? 60);
       if (p.orbitFrames === 0) {
-        // 环绕结束，沿当前方向向外放射飞出
         const launchSpd = p.orbitLaunchSpeed ?? 10.5;
-        p.vx = Math.cos(p.orbitAngle) * launchSpd;
-        p.vy = Math.sin(p.orbitAngle) * launchSpd * 0.52;
-        p.facing = p.vx >= 0 ? 1 : -1;
+        if (p.orbitTargetAim && defender.state !== 'ko') {
+          const dx = defender.x - p.x;
+          const dy = defender.y - p.y;
+          const dz = defender.z + 52 - p.z;
+          const dist = Math.hypot(dx, dy) || 1;
+          p.vx = (dx / dist) * launchSpd;
+          p.vy = (dy / dist) * launchSpd * 0.65;
+          p.vz = clamp(dz / Math.max(14, dist / launchSpd), -2.4, 2.4);
+          p.facing = p.vx >= 0 ? 1 : -1;
+        } else {
+          // 环绕结束，沿当前方向向外放射飞出
+          p.vx = Math.cos(p.orbitAngle) * launchSpd;
+          p.vy = Math.sin(p.orbitAngle) * launchSpd * 0.52;
+          p.facing = p.vx >= 0 ? 1 : -1;
+        }
       }
     } else if (!isFirstFrame) {
+      // 未月影法杖追踪：受最大转向角速度限制，敌人瞬步/无敌期间暂停锁敌，保证可被瞬步干脆甩开
+      if (
+        p.homingMaxTurnRate &&
+        p.life > 12 &&
+        defender.state !== 'ko' &&
+        defender.dashFrames === 0 &&
+        defender.invincibleFrames === 0
+      ) {
+        const dx = defender.x - p.x;
+        const dy = defender.y - p.y;
+        const dist2D = Math.hypot(dx, dy);
+        if (dist2D > 20) {
+          const spd = Math.hypot(p.vx, p.vy ?? 0) || 12;
+          const curAngle = Math.atan2(p.vy ?? 0, p.vx);
+          const targetAngle = Math.atan2(dy * 0.72, dx);
+          let diff = targetAngle - curAngle;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          const step = clamp(diff, -p.homingMaxTurnRate, p.homingMaxTurnRate);
+          const nextAngle = curAngle + step;
+          p.vx = Math.cos(nextAngle) * spd;
+          p.vy = Math.sin(nextAngle) * spd;
+          p.facing = p.vx >= 0 ? 1 : -1;
+        }
+        if (p.vz !== undefined) {
+          const dz = defender.z + 52 - p.z;
+          p.vz = clamp(p.vz + clamp(dz * 0.014, -0.32, 0.24), -3.0, 2.2);
+        }
+      }
       // 半追踪飞行道具（如绘绘骷 3 技万叶古树飞叶）：前中段柔和转向目标，末段自然滑行，仍可瞬步/走位闪避
       if (p.homingStrength && p.life > 14 && defender.state !== 'ko') {
         const dx = defender.x - p.x;
@@ -4278,16 +4570,20 @@ function resolveCombatHits(state: GameState): void {
               flatEnergyGain: 0,
               shake: 1.2,
             }
-          : p.damageOverride !== undefined || p.batchId !== undefined
+          : p.damageOverride !== undefined ||
+              p.batchId !== undefined ||
+              p.flatEnergyGainOverride !== undefined
             ? {
                 ...baseMove,
                 damage: effectiveDmg,
                 flatEnergyGain:
-                  p.visual === 'spatial_slash' && p.skillId === 'atk3'
-                    ? 0.5
-                    : p.visual === 'spatial_slash' && p.skillId === 'atk5'
+                  p.flatEnergyGainOverride !== undefined
+                    ? p.flatEnergyGainOverride
+                    : p.visual === 'spatial_slash' && p.skillId === 'atk3'
                       ? 0.5
-                      : baseMove.flatEnergyGain,
+                      : p.visual === 'spatial_slash' && p.skillId === 'atk5'
+                        ? 0.5
+                        : baseMove.flatEnergyGain,
               }
             : baseMove;
 
@@ -4433,57 +4729,75 @@ function resolveCombatHits(state: GameState): void {
       const isStarMeteor = wz.kind === 'star_meteor';
       const isNebulaGiant = wz.kind === 'nebula_giant_star';
       const isRootSpike = wz.kind === 'root_spike';
-      const fxKind = isRootSpike
-        ? 'rootSpikeBurst'
-        : isCatClaw
-          ? 'catClawStrike'
-          : isStarMeteor || isNebulaGiant
-            ? 'starMeteorImpact'
-            : 'sonicBomb';
+      const isShadowCross = wz.kind === 'shadow_cross';
+      const isShadowPierce = wz.kind === 'shadow_tentacle_pierce';
+      const isShadowSlap = wz.kind === 'shadow_tentacle_slap';
+      const isShadowBurst = isShadowCross || isShadowPierce || isShadowSlap;
+      const fxKind = isShadowCross
+        ? 'shadowCrossPierce'
+        : isShadowPierce
+          ? 'shadowTentaclePierce'
+          : isShadowSlap
+            ? 'shadowTentacleSlap'
+            : isRootSpike
+              ? 'rootSpikeBurst'
+              : isCatClaw
+                ? 'catClawStrike'
+                : isStarMeteor || isNebulaGiant
+                  ? 'starMeteorImpact'
+                  : 'sonicBomb';
       pushEffect(
         state,
         fxKind,
         wz.x,
         wz.y,
-        isRootSpike ? 0 : isCatClaw ? 24 : isStarMeteor || isNebulaGiant ? 36 : 48,
-        isRootSpike ? 24 : isNebulaGiant ? 26 : isCatClaw ? 22 : 20,
+        isShadowBurst || isRootSpike ? 0 : isCatClaw ? 24 : isStarMeteor || isNebulaGiant ? 36 : 48,
+        isShadowCross ? 26 : isShadowPierce || isShadowSlap ? 24 : isRootSpike ? 24 : isNebulaGiant ? 26 : isCatClaw ? 22 : 20,
         wz.color,
         undefined,
         attacker.facing,
       );
       state.screenShake = Math.max(
         state.screenShake,
-        isRootSpike ? 7 : isNebulaGiant ? 7 : isStarMeteor ? 6 : isCatClaw ? 6 : 5,
+        isShadowCross ? 9 : isShadowPierce || isShadowSlap ? 6.5 : isRootSpike ? 7 : isNebulaGiant ? 7 : isStarMeteor ? 6 : isCatClaw ? 6 : 5,
       );
       const normX = (defender.x - wz.x) / wz.radiusX;
       const normY = (defender.y - wz.y) / wz.radiusY;
-      const zCap = isRootSpike ? 112 : isCatClaw ? 105 : isStarMeteor || isNebulaGiant ? 115 : 75;
+      const zCap = isShadowCross ? 128 : isShadowBurst ? 114 : isRootSpike ? 112 : isCatClaw ? 105 : isStarMeteor || isNebulaGiant ? 115 : 75;
       if (normX * normX + normY * normY <= 1.05 && defender.z < zCap) {
         const blastMove: SkillMove = {
-          ...getFighterMove(attacker, isRootSpike || isStarMeteor ? 'skill1' : 'atk1'),
+          ...getFighterMove(
+            attacker,
+            isShadowCross ? 'skill2' : isRootSpike || isStarMeteor ? 'skill1' : 'atk1',
+          ),
           damage: wz.damage,
-          knockbackX: isRootSpike
+          knockbackX: isShadowBurst
             ? (wz.knockbackX ?? 5.5)
-            : wz.noStun
-              ? 2.5
-              : isStarMeteor
-                ? 4.2
-                : 5.0,
-          launchZ: isRootSpike ? (wz.launchZ ?? 9.0) : 0,
-          hitstun: isRootSpike
-            ? (wz.hitstun ?? 28)
-            : wz.noStun
-              ? 0
-              : isStarMeteor
-                ? 8
-                : 8,
-          noStun: isRootSpike ? false : Boolean(wz.noStun),
-          hitstop: isRootSpike ? 7 : wz.noStun ? 2 : isStarMeteor ? 2 : 2,
-          protectionGain: isRootSpike ? (wz.protectionGain ?? 16) : isStarMeteor ? 4 : 0,
+            : isRootSpike
+              ? (wz.knockbackX ?? 5.5)
+              : wz.noStun
+                ? 2.5
+                : isStarMeteor
+                  ? 4.2
+                  : 5.0,
+          launchZ: isShadowBurst ? (wz.launchZ ?? 3.5) : isRootSpike ? (wz.launchZ ?? 9.0) : 0,
+          hitstun: isShadowBurst
+            ? (wz.hitstun ?? 18)
+            : isRootSpike
+              ? (wz.hitstun ?? 28)
+              : wz.noStun
+                ? 0
+                : isStarMeteor
+                  ? 8
+                  : 8,
+          noStun: isShadowBurst || isRootSpike ? false : Boolean(wz.noStun),
+          hitstop: isShadowCross ? 7 : isShadowPierce || isShadowSlap ? 4 : isRootSpike ? 7 : wz.noStun ? 2 : isStarMeteor ? 2 : 2,
+          protectionGain: isShadowBurst ? (wz.protectionGain ?? 14) : isRootSpike ? (wz.protectionGain ?? 16) : isStarMeteor ? 4 : 0,
           energyGainMultiplier: 0,
           flatEnergyGain: 0,
           canHitGround: true,
-          shake: isRootSpike ? 8 : isStarMeteor ? 5 : isCatClaw ? 5 : 4,
+          guardDamageMultiplier: isShadowCross ? 1.2 : 1.0,
+          shake: isShadowCross ? 9 : isShadowBurst ? 6 : isRootSpike ? 8 : isStarMeteor ? 5 : isCatClaw ? 5 : 4,
         };
         applyHit(state, attacker, defender, blastMove, wz.x, wz.y, 40, wz.x);
       }
@@ -4671,6 +4985,72 @@ function resolveCombatHits(state: GameState): void {
     sl.life--;
     if (sl.life <= 0) {
       state.spatialSlashes.splice(i, 1);
+    }
+  }
+
+  // 琴吹未月 3 技：暗影螺旋黑影池（3s 内螺旋扩张染黑地面踩中每秒低伤，结束瞬间全池冲天爆裂）
+  for (let i = state.shadowPools.length - 1; i >= 0; i--) {
+    const pool = state.shadowPools[i];
+    const attacker = state.fighters[pool.owner];
+    const defender = state.fighters[pool.owner === 0 ? 1 : 0];
+
+    pool.remainingFrames--;
+    const progress = clamp(1 - pool.remainingFrames / Math.max(1, pool.maxFrames), 0, 1);
+    const eased = 0.25 + 0.75 * Math.pow(progress, 0.78);
+    pool.currentRadiusX = pool.maxRadiusX * eased;
+    pool.currentRadiusY = pool.maxRadiusY * eased;
+
+    if (pool.remainingFrames > 0) {
+      pool.dotTimer--;
+      if (pool.dotTimer <= 0 && defender.state !== 'ko') {
+        pool.dotTimer = pool.dotIntervalFrames;
+        const nx = (defender.x - pool.x) / Math.max(1, pool.currentRadiusX);
+        const ny = (defender.y - pool.y) / Math.max(1, pool.currentRadiusY);
+        if (nx * nx + ny * ny <= 1.0 && defender.z < 22) {
+          const dotMove: SkillMove = {
+            ...getFighterMove(attacker, 'skill3'),
+            damage: pool.dotDamagePerTick,
+            knockbackX: 0.6,
+            launchZ: 0,
+            hitstun: 0,
+            noStun: true,
+            hitstop: 0,
+            protectionGain: 0,
+            energyGainMultiplier: 0,
+            flatEnergyGain: 0,
+            canHitGround: true,
+            shake: 1.2,
+          };
+          applyHit(state, attacker, defender, dotMove, defender.x, defender.y, 18, pool.x);
+        }
+      }
+    } else {
+      // 3s 结束：地面黑影全部向上飞出爆裂（高伤 165 + 僵直 + 击退）
+      pushEffect(state, 'shadowSpiralErupt', pool.x, pool.y, 0, 32, '#9D6BF0', undefined, attacker.facing);
+      state.screenShake = Math.max(state.screenShake, 11);
+      if (defender.state !== 'ko') {
+        const nx = (defender.x - pool.x) / Math.max(1, pool.maxRadiusX);
+        const ny = (defender.y - pool.y) / Math.max(1, pool.maxRadiusY);
+        if (nx * nx + ny * ny <= 1.06 && defender.z < 160) {
+          const burstMove: SkillMove = {
+            ...getFighterMove(attacker, 'skill3'),
+            damage: pool.burstDamage,
+            knockbackX: pool.burstKnockbackX,
+            launchZ: pool.burstLaunchZ,
+            hitstun: pool.burstHitstun,
+            noStun: false,
+            hitstop: 9,
+            protectionGain: pool.burstProtectionGain,
+            energyGainMultiplier: 0,
+            flatEnergyGain: 0,
+            canHitGround: true,
+            guardDamageMultiplier: 1.35,
+            shake: 11,
+          };
+          applyHit(state, attacker, defender, burstMove, defender.x, defender.y, Math.max(36, defender.z + 36), pool.x);
+        }
+      }
+      state.shadowPools.splice(i, 1);
     }
   }
 }

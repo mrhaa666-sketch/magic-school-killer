@@ -74,6 +74,32 @@ export const BUFF_REGISTRY: Record<BuffId, BuffDefinition> = {
       moveSpeedMultPerStack: -0.1,
     },
   },
+
+  // 负面 Debuff：影蚀（琴吹 未月专属：5s 内受黑影攻击额外削减 +35% 格挡条）
+  shadow_corrode: {
+    id: 'shadow_corrode',
+    name: '影蚀',
+    shortLabel: '影蚀',
+    kind: 'debuff',
+    color: '#9d6bf0',
+    maxStacks: 1,
+    defaultDurationFrames: 5 * FPS,
+    modifiers: {
+      guardTakenMultPerStack: 0.35,
+    },
+  },
+
+  // 正面 Buff：影法杖（琴吹 未月专属：10s 内普攻黑影获得有弧度追踪效果）
+  shadow_staff: {
+    id: 'shadow_staff',
+    name: '影法杖',
+    shortLabel: '影杖',
+    kind: 'buff',
+    color: '#7c3aed',
+    maxStacks: 1,
+    defaultDurationFrames: 10 * FPS,
+    modifiers: {},
+  },
 };
 
 export interface AggregatedBuffStats {

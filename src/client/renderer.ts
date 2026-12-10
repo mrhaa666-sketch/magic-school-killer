@@ -98,6 +98,17 @@ import {
   emitYunxiangRollDust,
   emitYunxiangSlamBurst,
   emitYunxiangWallBounce,
+  emitWeiyueBladeTrail,
+  emitWeiyueCorrodeAura,
+  emitWeiyueCrossPierce,
+  emitWeiyueDomainAmbient,
+  emitWeiyueShadowMist,
+  emitWeiyueSkyDrop,
+  emitWeiyueSpiralErupt,
+  emitWeiyueSpiralPool,
+  emitWeiyueStaffAura,
+  emitWeiyueTentacleStrike,
+  emitWeiyueWaveBurst,
   emitTianxiSummonSpawn,
   emitTianxiSwordAura,
   emitTianxiSwordSlash,
@@ -114,6 +125,93 @@ let lastParticleFrame = -1;
 
 let lastYunxiangParticleFrame = -1;
 const yunxiangSeenEffects = new Set<number>();
+
+let lastWeiyueParticleFrame = -1;
+const weiyueSeenEffects = new Set<number>();
+
+function stepWeiyueParticles(state: GameState): void {
+  if (state.frame === lastWeiyueParticleFrame) return;
+  if (state.frame < lastWeiyueParticleFrame) {
+    weiyueSeenEffects.clear();
+  }
+  lastWeiyueParticleFrame = state.frame;
+
+  let anyWeiyueDomain = false;
+  for (const f of state.fighters) {
+    // 任意目标身上带「影蚀」debuff：持续缠绕暗紫影蚀碎雾
+    if (f.state !== 'ko' && state.frame % 4 === 0 && f.buffs.some((b) => b.id === 'shadow_corrode')) {
+      emitWeiyueCorrodeAura(f.x, f.y - f.z);
+    }
+    if (f.config.visualStyle !== 'weiyue') continue;
+    if (f.domainFrames > 0) anyWeiyueDomain = true;
+
+    // 影法杖激活 10s 期间：法杖顶端暗月飘尘
+    if (f.buffs.some((b) => b.id === 'shadow_staff') && state.frame % 3 === 0) {
+      emitWeiyueStaffAura(f.x + f.facing * 26, f.y - f.z - 94, false);
+    }
+    // 移动/攻击时风衣边缘偶发极淡墨丝
+    if ((f.state === 'move' || f.state === 'attack') && state.frame % 5 === 0) {
+      emitWeiyueShadowMist(f.x - f.facing * 12, f.y - f.z - 36, f.facing, false, 1);
+    }
+  }
+
+  if (anyWeiyueDomain && state.frame % 3 === 0) {
+    emitWeiyueDomainAmbient(STAGE_WIDTH, STAGE_HEIGHT);
+  }
+
+  // 黑影弹幕拖尾（影法杖追踪期拖出亮紫尾焰）
+  for (const p of state.projectiles) {
+    if (p.visual === 'shadow_mist' || p.visual === 'shadow_orbit') {
+      if (state.frame % 2 === 0) {
+        emitWeiyueShadowMist(p.x, p.y - p.z, p.facing, Boolean(p.isShadowHoming), p.isShadowHoming ? 3 : 2);
+      }
+    } else if (p.visual === 'shadow_blade') {
+      emitWeiyueBladeTrail(p.x, p.y - p.z, p.facing, Boolean(p.isShadowHoming));
+    }
+  }
+
+  // 3 技螺旋黑影池蔓延气泡
+  for (const pool of state.shadowPools) {
+    if (state.frame % 2 === 0) {
+      const prog = 1 - pool.remainingFrames / Math.max(1, pool.maxFrames);
+      emitWeiyueSpiralPool(pool.x, pool.y, pool.currentRadiusX, pool.currentRadiusY, prog);
+    }
+  }
+
+  // 一次性特效粒子爆发
+  for (const e of state.effects) {
+    if (weiyueSeenEffects.has(e.id)) continue;
+    if (e.kind === 'shadowMistBurst') {
+      weiyueSeenEffects.add(e.id);
+      emitWeiyueShadowMist(e.x, e.y - e.z, e.facing ?? 1, true, 12);
+    } else if (e.kind === 'shadowSkyDrop') {
+      weiyueSeenEffects.add(e.id);
+      emitWeiyueSkyDrop(e.x, e.y, e.facing ?? 1);
+    } else if (e.kind === 'shadowWaveBurst') {
+      weiyueSeenEffects.add(e.id);
+      emitWeiyueWaveBurst(e.x, e.y - e.z);
+    } else if (e.kind === 'shadowStaffSummon') {
+      weiyueSeenEffects.add(e.id);
+      emitWeiyueStaffAura(e.x, e.y - e.z, true);
+    } else if (e.kind === 'shadowCrossPierce') {
+      weiyueSeenEffects.add(e.id);
+      emitWeiyueCrossPierce(e.x, e.y);
+    } else if (e.kind === 'shadowSpiralErupt') {
+      weiyueSeenEffects.add(e.id);
+      emitWeiyueSpiralErupt(e.x, e.y);
+    } else if (e.kind === 'shadowTentaclePierce') {
+      weiyueSeenEffects.add(e.id);
+      emitWeiyueTentacleStrike(e.x, e.y, false);
+    } else if (e.kind === 'shadowTentacleSlap') {
+      weiyueSeenEffects.add(e.id);
+      emitWeiyueTentacleStrike(e.x, e.y, true);
+    } else if (e.kind === 'shadowDomainBurst') {
+      weiyueSeenEffects.add(e.id);
+      emitWeiyueWaveBurst(e.x, e.y - e.z);
+    }
+  }
+  if (weiyueSeenEffects.size > 200) weiyueSeenEffects.clear();
+}
 
 function stepYunxiangParticles(state: GameState): void {
   if (state.frame === lastYunxiangParticleFrame) return;
@@ -1572,6 +1670,11 @@ export function renderGame(
     drawShadow(ctx, p.x, p.y, p.z, 22);
   }
 
+  // 琴吹未月 3 技：螺旋蔓延暗影地面（画在地面阴影上方、角色下方）
+  for (const pool of state.shadowPools) {
+    drawShadowSpiralPool(ctx, pool, state.frame);
+  }
+
   // 地面红圈预警（PVE Boss 轰炸提示，画在地面阴影上方、角色下方）
   for (const wz of state.warningZones) {
     drawWarningZone(ctx, wz, state.frame);
@@ -1608,6 +1711,30 @@ export function renderGame(
   for (const item of items) {
     if (item.kind === 'fighter') {
       drawProceduralFighter(ctx, item.data, state);
+      // 影蚀 debuff 目标周身暗紫影蚀印记
+      if (item.data.state !== 'ko' && item.data.buffs.some((b) => b.id === 'shadow_corrode')) {
+        ctx.save();
+        ctx.translate(item.data.x, item.data.y - item.data.z - 64);
+        const rot = state.frame * 0.06;
+        ctx.strokeStyle = 'rgba(157, 107, 240, 0.78)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 34, 14, rot * 0.35, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(20, 18, 27, 0.85)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, 26, rot, rot + Math.PI * 1.15);
+        ctx.stroke();
+        ctx.fillStyle = '#C4B5FD';
+        for (let k = 0; k < 3; k++) {
+          const a = rot + (k * Math.PI * 2) / 3;
+          ctx.beginPath();
+          ctx.arc(Math.cos(a) * 28, Math.sin(a) * 14, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
     } else if (item.kind === 'summon') {
       if (item.data.kind === 'ancient_tree') {
         drawAncientWorldTree(ctx, item.data, state.frame);
@@ -1652,6 +1779,7 @@ export function renderGame(
   stepHuihuikuParticles(state);
   stepGumiParticles(state);
   stepYunxiangParticles(state);
+  stepWeiyueParticles(state);
   stepDomainClashParticles(state);
   drawParticles(ctx);
   drawTianxiScreenFlash(ctx);
@@ -2140,13 +2268,167 @@ function drawSingleDomainStage(
   frame: number,
   clashMode: boolean,
 ): void {
-  if (caster.config.domainSkill?.kind === 'spatial_rift') {
+  if (caster.config.domainSkill?.kind === 'shadow_moon') {
+    drawShadowMoonDomainStage(ctx, caster, frame, clashMode);
+  } else if (caster.config.domainSkill?.kind === 'spatial_rift') {
     drawSpatialDomainStage(ctx, caster, frame, clashMode);
   } else if (caster.config.domainSkill?.kind === 'star_nebula') {
     drawNebulaDomainStage(ctx, caster, frame, clashMode);
   } else {
     drawCatDomainStage(ctx, caster, frame, clashMode);
   }
+}
+
+function drawShadowMoonDomainStage(
+  ctx: CanvasRenderingContext2D,
+  caster: Fighter,
+  frame: number,
+  clashMode: boolean,
+): void {
+  const fade = clashMode
+    ? 1
+    : Math.min(1, caster.domainFrames / 24, (caster.maxDomainFrames - caster.domainFrames + 12) / 24);
+  ctx.save();
+  ctx.globalAlpha = 0.96 * Math.max(0.25, fade);
+
+  // 1. 深邃墨紫冷月夜幕
+  const sky = ctx.createLinearGradient(0, 0, 0, ARENA_MIN_Y + 20);
+  sky.addColorStop(0, '#07060D');
+  sky.addColorStop(0.5, '#130E24');
+  sky.addColorStop(1, '#23183D');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, STAGE_WIDTH, ARENA_MIN_Y + 20);
+
+  // 2. 高悬冷月与紫黑蚀环
+  const moonX = STAGE_WIDTH * 0.5;
+  const moonY = 148;
+  const moonGlow = ctx.createRadialGradient(moonX, moonY, 44, moonX, moonY, 210);
+  moonGlow.addColorStop(0, 'rgba(221, 214, 254, 0.55)');
+  moonGlow.addColorStop(0.38, 'rgba(157, 107, 240, 0.34)');
+  moonGlow.addColorStop(0.75, 'rgba(20, 18, 27, 0.2)');
+  moonGlow.addColorStop(1, 'rgba(20, 18, 27, 0)');
+  ctx.fillStyle = moonGlow;
+  ctx.beginPath();
+  ctx.arc(moonX, moonY, 210, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 月盘（冷银白）+ 暗影蚀月黑盘
+  ctx.fillStyle = '#EDE9FE';
+  ctx.beginPath();
+  ctx.arc(moonX, moonY, 64, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#120E1D';
+  ctx.beginPath();
+  ctx.arc(moonX + 18 + Math.sin(frame * 0.025) * 3, moonY - 4, 56, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 3. 远景流动暗影丝带
+  ctx.strokeStyle = 'rgba(157, 107, 240, 0.22)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath();
+    const baseY = 120 + i * 62;
+    for (let x = 0; x <= STAGE_WIDTH; x += 64) {
+      const y = baseY + Math.sin(x * 0.008 + frame * 0.04 + i * 1.4) * 18;
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  // 4. 漆黑墨池波纹地面
+  const floor = ctx.createLinearGradient(0, ARENA_MIN_Y - 12, 0, STAGE_HEIGHT);
+  floor.addColorStop(0, '#161224');
+  floor.addColorStop(0.45, '#0F0D18');
+  floor.addColorStop(1, '#08070E');
+  ctx.fillStyle = floor;
+  ctx.fillRect(0, ARENA_MIN_Y - 12, STAGE_WIDTH, STAGE_HEIGHT - ARENA_MIN_Y + 12);
+
+  // 地面暗紫同心墨纹涟漪
+  ctx.strokeStyle = 'rgba(157, 107, 240, 0.24)';
+  ctx.lineWidth = 2;
+  for (let r = 0; r < 5; r++) {
+    const phase = ((frame * 1.4 + r * 52) % 260) / 260;
+    ctx.globalAlpha = (1 - phase) * 0.32 * fade;
+    ctx.beginPath();
+    ctx.ellipse(
+      STAGE_WIDTH * 0.5,
+      (ARENA_MIN_Y + ARENA_MAX_Y) * 0.52,
+      120 + phase * 540,
+      32 + phase * 150,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawShadowSpiralPool(
+  ctx: CanvasRenderingContext2D,
+  pool: GameState['shadowPools'][number],
+  frame: number,
+): void {
+  const prog = 1 - pool.remainingFrames / Math.max(1, pool.maxFrames);
+  const imminent = pool.remainingFrames <= 30;
+  const flash = imminent ? 0.65 + 0.35 * Math.sin(frame * 0.75) : 1;
+
+  ctx.save();
+  ctx.translate(pool.x, pool.y);
+
+  // 1. 漆黑暗影底池
+  const grad = ctx.createRadialGradient(0, 0, 8, 0, 0, pool.currentRadiusX);
+  grad.addColorStop(0, 'rgba(12, 10, 18, 0.94)');
+  grad.addColorStop(0.72, 'rgba(20, 16, 32, 0.86)');
+  grad.addColorStop(0.92, `rgba(124, 58, 237, ${0.55 * flash})`);
+  grad.addColorStop(1, 'rgba(157, 107, 240, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, pool.currentRadiusX, pool.currentRadiusY, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. 旋转螺旋墨纹（3 条双螺旋臂向外蔓延）
+  ctx.strokeStyle = imminent ? `rgba(221, 214, 254, ${0.88 * flash})` : 'rgba(157, 107, 240, 0.72)';
+  ctx.lineWidth = imminent ? 3.2 : 2.2;
+  const spin = frame * 0.085;
+  for (let arm = 0; arm < 3; arm++) {
+    ctx.beginPath();
+    const steps = 28;
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const a = spin + arm * ((Math.PI * 2) / 3) + t * Math.PI * 3.4;
+      const px = Math.cos(a) * pool.currentRadiusX * t * 0.96;
+      const py = Math.sin(a) * pool.currentRadiusY * t * 0.96;
+      if (s === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+
+  // 3. 外圈扩散预警边缘（临近 3s 结束时亮紫闪烁提示冲天爆裂）
+  ctx.strokeStyle = imminent ? '#DDD6FE' : '#7C3AED';
+  ctx.lineWidth = imminent ? 3.5 : 2;
+  ctx.globalAlpha = 0.75 * flash;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, pool.currentRadiusX, pool.currentRadiusY, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 4. 池面沸腾紫黑气泡
+  for (let b = 0; b < 7; b++) {
+    const ba = (b * 1.9 + frame * 0.04) % (Math.PI * 2);
+    const br = ((b * 0.27 + prog * 1.3) % 0.85) + 0.1;
+    const bx = Math.cos(ba) * pool.currentRadiusX * br;
+    const by = Math.sin(ba) * pool.currentRadiusY * br;
+    const rad = 3.5 + ((frame + b * 11) % 14) * 0.32;
+    ctx.fillStyle = b % 2 === 0 ? 'rgba(157, 107, 240, 0.65)' : 'rgba(12, 10, 18, 0.85)';
+    ctx.beginPath();
+    ctx.arc(bx, by, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
 }
 
 function buildDomainClashRiftPoly(
@@ -3241,6 +3523,59 @@ function drawWarningZone(
   ctx.save();
   ctx.translate(wz.x, wz.y);
 
+  if (wz.kind === 'shadow_cross' || wz.kind === 'shadow_tentacle_pierce' || wz.kind === 'shadow_tentacle_slap') {
+    const isCross = wz.kind === 'shadow_cross';
+    const isSlap = wz.kind === 'shadow_tentacle_slap';
+    // 漆黑墨雾预警底圈
+    ctx.fillStyle = `rgba(18, 14, 28, ${0.32 + progress * 0.44})`;
+    ctx.strokeStyle = isSlap ? '#7C3AED' : '#9D6BF0';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, wz.radiusX, wz.radiusY, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 内缩紧迫蓄力环
+    const inner = Math.max(0.12, 1 - progress * 0.85);
+    ctx.strokeStyle = `rgba(221, 214, 254, ${0.45 + progress * 0.5})`;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, wz.radiusX * inner, wz.radiusY * inner, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (isCross) {
+      // 2 技 X 形交叉裂纹预警线
+      ctx.strokeStyle = `rgba(157, 107, 240, ${0.55 + progress * 0.45})`;
+      ctx.lineWidth = 3.2;
+      const rx = wz.radiusX * (0.45 + progress * 0.5);
+      const ry = wz.radiusY * (0.45 + progress * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(-rx, -ry);
+      ctx.lineTo(rx, ry);
+      ctx.moveTo(rx, -ry);
+      ctx.lineTo(-rx, ry);
+      ctx.stroke();
+    } else if (isSlap) {
+      // 拍击触手：横扫弧形预警
+      ctx.strokeStyle = `rgba(196, 181, 253, ${0.5 + progress * 0.5})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, wz.radiusX * 0.78, wz.radiusY * 0.78, 0, -0.4, Math.PI + 0.4);
+      ctx.stroke();
+    } else {
+      // 穿刺触手：中心破土黑雾涡与尖刺提示
+      ctx.fillStyle = `rgba(157, 107, 240, ${0.3 + progress * 0.55})`;
+      ctx.beginPath();
+      ctx.moveTo(-14, 0);
+      ctx.lineTo(0, -28 * progress - 8);
+      ctx.lineTo(14, 0);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
   if (wz.kind === 'root_spike') {
     // 绘绘骷 1 技能：0.35s 地脉土裂 + 金绿根须预警圈（清晰提示可跳/瞬步躲）
     ctx.fillStyle = `rgba(62, 92, 67, ${0.18 + progress * 0.28})`;
@@ -3865,6 +4200,88 @@ function drawProjectile(
     return;
   }
 
+  if (p.visual === 'shadow_mist' || p.visual === 'shadow_blade' || p.visual === 'shadow_orbit') {
+    const angle = Math.atan2(p.vy ?? 0, p.vx || p.facing);
+    const isHoming = Boolean(p.isShadowHoming);
+    ctx.save();
+    ctx.rotate(angle);
+
+    // 影法杖激活期：亮紫追踪尾焰
+    if (isHoming) {
+      const tailLen = p.visual === 'shadow_blade' ? 54 : 38;
+      const tailGrad = ctx.createLinearGradient(-tailLen, 0, 8, 0);
+      tailGrad.addColorStop(0, 'rgba(124, 58, 237, 0)');
+      tailGrad.addColorStop(0.55, 'rgba(157, 107, 240, 0.55)');
+      tailGrad.addColorStop(1, 'rgba(221, 214, 254, 0.92)');
+      ctx.fillStyle = tailGrad;
+      ctx.beginPath();
+      ctx.moveTo(8, -9);
+      ctx.lineTo(-tailLen, 0);
+      ctx.lineTo(8, 9);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    if (p.visual === 'shadow_mist') {
+      // 1A：翻滚墨黑紫边黑影雾气
+      const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 24);
+      g.addColorStop(0, '#14121B');
+      g.addColorStop(0.62, 'rgba(28, 20, 44, 0.92)');
+      g.addColorStop(0.86, 'rgba(157, 107, 240, 0.78)');
+      g.addColorStop(1, 'rgba(124, 58, 237, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0D0B14';
+      ctx.beginPath();
+      ctx.arc(3, Math.sin(frame * 0.4 + p.id) * 3, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = isHoming ? '#DDD6FE' : '#9D6BF0';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, frame * 0.25, frame * 0.25 + Math.PI * 1.3);
+      ctx.stroke();
+    } else if (p.visual === 'shadow_blade') {
+      // 2A：锐利月牙墨黑紫边黑影剑气
+      ctx.fillStyle = '#14121B';
+      ctx.strokeStyle = isHoming ? '#DDD6FE' : '#9D6BF0';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(26, 0);
+      ctx.quadraticCurveTo(6, -28, -18, -32);
+      ctx.quadraticCurveTo(2, 0, -18, 32);
+      ctx.quadraticCurveTo(6, 28, 26, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#7C3AED';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(18, 0);
+      ctx.quadraticCurveTo(2, -18, -10, -22);
+      ctx.moveTo(18, 0);
+      ctx.quadraticCurveTo(2, 18, -10, 22);
+      ctx.stroke();
+    } else {
+      // 4A：五条灵动环绕流体黑影箭簇
+      ctx.fillStyle = '#14121B';
+      ctx.strokeStyle = isHoming ? '#DDD6FE' : '#9D6BF0';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(18, 0);
+      ctx.quadraticCurveTo(2, -10, -16, -6);
+      ctx.quadraticCurveTo(-8, 0, -16, 6);
+      ctx.quadraticCurveTo(2, 10, 18, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+    return;
+  }
+
   if (p.visual === 'cat_ball') {
     // 芸香 3 技分裂猫球：圆滚滚胖棕猫（4 档体型，旋转 + 撞墙挤压拉伸 + 虎斑 + 粉耳 + 呆萌蚊香眼）
     const r = p.catRadius ?? 24;
@@ -4304,6 +4721,229 @@ function drawForegroundEffect(
     ctx.rotate(prog * 1.4);
     drawStar5Path(ctx, 14 * ratio + 4, 0.42);
     ctx.fill();
+  } else if (e.kind === 'shadowMistBurst') {
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = Math.min(1, ratio * 1.2);
+    const prog = 1 - ratio;
+    const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 22 + prog * 48);
+    g.addColorStop(0, 'rgba(20, 18, 27, 0.9)');
+    g.addColorStop(0.65, 'rgba(124, 58, 237, 0.5)');
+    g.addColorStop(1, 'rgba(157, 107, 240, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, 22 + prog * 48, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (e.kind === 'shadowSkyDrop') {
+    // 3A：上方裂口撕开 + 高速斜坠黑影巨矛 + 落地暗紫波纹
+    ctx.translate(e.x, e.y);
+    ctx.globalAlpha = Math.min(1, ratio * 1.25);
+    const prog = 1 - ratio;
+    const dir = e.facing ?? 1;
+    // 头顶暗影裂隙
+    ctx.fillStyle = '#14121B';
+    ctx.strokeStyle = '#9D6BF0';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(-dir * 54, -225, 42 * ratio + 8, 12 * ratio + 3, -dir * 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // 高速斜坠黑影巨矛
+    ctx.strokeStyle = '#14121B';
+    ctx.lineWidth = 24 * ratio + 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-dir * 54, -225);
+    ctx.lineTo(0, 0);
+    ctx.stroke();
+    ctx.strokeStyle = '#DDD6FE';
+    ctx.lineWidth = 5 * ratio + 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-dir * 54, -225);
+    ctx.lineTo(0, 0);
+    ctx.stroke();
+    // 落地暗紫放射冲击环
+    ctx.strokeStyle = e.color;
+    ctx.lineWidth = 4 * ratio + 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 34 + prog * 74, 14 + prog * 30, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (e.kind === 'shadowWaveBurst') {
+    // 5A：以自身为中心厚重 360° 黑影巨浪扩散
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = Math.min(1, ratio * 1.25);
+    const prog = 1 - ratio;
+    const rx = 44 + prog * 165;
+    const ry = 22 + prog * 82;
+    ctx.fillStyle = `rgba(20, 18, 27, ${0.58 * ratio})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 10, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#14121B';
+    ctx.lineWidth = 18 * ratio + 4;
+    ctx.beginPath();
+    ctx.ellipse(0, 6, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#9D6BF0';
+    ctx.lineWidth = 5 * ratio + 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, rx * 0.96, ry * 0.96, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#DDD6FE';
+    ctx.lineWidth = 2.5 * ratio;
+    ctx.beginPath();
+    ctx.ellipse(0, 2, rx * 0.72, ry * 0.72, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (e.kind === 'shadowStaffSummon') {
+    // 1 技：掌心凝聚影法杖暗月光环
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = Math.min(1, ratio * 1.2);
+    const prog = 1 - ratio;
+    ctx.strokeStyle = '#9D6BF0';
+    ctx.lineWidth = 4 * ratio + 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 14 + prog * 68, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#DDD6FE';
+    ctx.lineWidth = 2.5 * ratio;
+    ctx.beginPath();
+    ctx.arc(0, 0, 48 * ratio + 6, 0, Math.PI * 1.4);
+    ctx.stroke();
+  } else if (e.kind === 'shadowCrossPierce') {
+    // 2 技：大量黑影交叉穿刺成巨大凌厉 X 形棘刺
+    ctx.translate(e.x, e.y);
+    ctx.globalAlpha = Math.min(1, ratio * 1.3);
+    const prog = 1 - ratio;
+    const thrust = prog < 0.24 ? prog / 0.24 : 1 - (prog - 0.24) * 0.35;
+    const len = 148 * Math.max(0.25, thrust);
+    // 地面冲击环
+    ctx.strokeStyle = '#9D6BF0';
+    ctx.lineWidth = 4 * ratio + 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 46 + prog * 76, 18 + prog * 34, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    // 巨大 X 形双主刺 + 4 根副刺
+    const spears: Array<[number, number, number, number, number]> = [
+      [-68, 10, 68, -len, 18],
+      [68, 10, -68, -len, 18],
+      [-92, 6, 46, -len * 0.82, 10],
+      [92, 6, -46, -len * 0.82, 10],
+      [-46, 14, 88, -len * 0.78, 9],
+      [46, 14, -88, -len * 0.78, 9],
+    ];
+    for (const [x1, y1, x2, y2, w] of spears) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const dist = Math.hypot(dx, dy) || 1;
+      const nx = (-dy / dist) * (w * 0.5);
+      const ny = (dx / dist) * (w * 0.5);
+      ctx.fillStyle = '#14121B';
+      ctx.strokeStyle = '#9D6BF0';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(x1 - nx, y1 - ny);
+      ctx.lineTo(x2, y2);
+      ctx.lineTo(x1 + nx, y1 + ny);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    // X 交点高光爆发
+    ctx.fillStyle = '#EDE9FE';
+    ctx.beginPath();
+    ctx.arc(0, -len * 0.46, 16 * ratio + 4, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (e.kind === 'shadowSpiralErupt') {
+    // 3 技终结：全池地面黑影冲天飞出爆裂（万千影柱冲天）
+    ctx.translate(e.x, e.y);
+    ctx.globalAlpha = Math.min(1, ratio * 1.3);
+    const prog = 1 - ratio;
+    const h = 290 * (0.35 + 0.65 * Math.sin(Math.min(1, prog * 2.2) * Math.PI * 0.5));
+    // 地面爆裂光环
+    ctx.strokeStyle = '#DDD6FE';
+    ctx.lineWidth = 5 * ratio + 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 160 + prog * 130, 68 + prog * 54, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    // 11 根交错冲天墨黑影柱
+    const pillars = [-180, -140, -102, -64, -30, 0, 32, 68, 106, 144, 182];
+    for (let i = 0; i < pillars.length; i++) {
+      const px = pillars[i];
+      const py = Math.sin(i * 1.7) * 34;
+      const ph = h * (0.65 + (1 - Math.abs(px) / 210) * 0.45);
+      const pw = (16 + (i % 3) * 6) * (0.45 + ratio * 0.65);
+      ctx.fillStyle = '#14121B';
+      ctx.strokeStyle = i % 2 === 0 ? '#9D6BF0' : '#7C3AED';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(px - pw, py + 8);
+      ctx.lineTo(px, py - ph);
+      ctx.lineTo(px + pw, py + 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (e.kind === 'shadowTentaclePierce') {
+    // 领域穿刺触手：粗壮流体黑影触手破地穿刺
+    ctx.translate(e.x, e.y);
+    ctx.globalAlpha = Math.min(1, ratio * 1.25);
+    const prog = 1 - ratio;
+    const thrust = prog < 0.26 ? prog / 0.26 : 1 - (prog - 0.26) * 0.4;
+    const h = 162 * Math.max(0.2, thrust);
+    ctx.strokeStyle = '#9D6BF0';
+    ctx.lineWidth = 3.5 * ratio + 1;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 42 + prog * 48, 18 + prog * 22, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    // 扭曲流体触手主体
+    ctx.fillStyle = '#14121B';
+    ctx.strokeStyle = '#9D6BF0';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-22, 6);
+    ctx.bezierCurveTo(-24, -h * 0.38, 16, -h * 0.68, 4, -h);
+    ctx.bezierCurveTo(22, -h * 0.65, 22, -h * 0.3, 22, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (e.kind === 'shadowTentacleSlap') {
+    // 领域拍击触手：粗壮黑影触手破地横扫拍击
+    ctx.translate(e.x, e.y);
+    ctx.globalAlpha = Math.min(1, ratio * 1.25);
+    const prog = 1 - ratio;
+    const dir = e.facing ?? 1;
+    // 横扫暗紫残影弧
+    ctx.strokeStyle = '#7C3AED';
+    ctx.lineWidth = 14 * ratio + 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.ellipse(0, -34, 72 + prog * 36, 26 + prog * 12, 0, -Math.PI * 0.85, Math.PI * 0.15);
+    ctx.stroke();
+    // 流体黑色拍击触手
+    ctx.fillStyle = '#14121B';
+    ctx.strokeStyle = '#DDD6FE';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-dir * 18, 8);
+    ctx.bezierCurveTo(-dir * 34, -56, dir * 24, -76, dir * 88 * (0.4 + prog * 0.6), -26);
+    ctx.bezierCurveTo(dir * 30, -44, dir * 12, -18, dir * 16, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (e.kind === 'shadowDomainBurst') {
+    // 领域展开·深影蚀月爆发
+    ctx.translate(e.x, e.y - e.z);
+    ctx.globalAlpha = Math.min(1, ratio * 1.2);
+    const prog = 1 - ratio;
+    ctx.strokeStyle = '#9D6BF0';
+    ctx.lineWidth = 7 * ratio + 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 36 + prog * 340, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#14121B';
+    ctx.lineWidth = 16 * ratio + 4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 22 + prog * 280, 0, Math.PI * 2);
+    ctx.stroke();
   } else if (e.kind === 'rootSpikeBurst') {
     // 绘绘骷 1 技：粗壮缠金巨木刺破土上穿 + 地面裂环
     ctx.translate(e.x, e.y - e.z);

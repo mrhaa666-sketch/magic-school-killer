@@ -94,6 +94,62 @@ function getMoveEffectiveRange(move: SkillMove): {
       requiresFacing: false,
     };
   }
+  if (move.shadowAutoAimSpec) {
+    return {
+      minX: 0,
+      maxX: 520,
+      maxY: 160,
+      requiresFacing: false,
+    };
+  }
+  if (move.shadowSkyDropSpec) {
+    return {
+      minX: 0,
+      maxX: move.shadowSkyDropSpec.maxRangeX,
+      maxY: move.shadowSkyDropSpec.maxRangeY,
+      requiresFacing: false,
+    };
+  }
+  if (move.shadowOrbitFiveSpec) {
+    return {
+      minX: 0,
+      maxX: 480,
+      maxY: 150,
+      requiresFacing: false,
+    };
+  }
+  if (move.shadowWaveSpec) {
+    return {
+      minX: 0,
+      maxX: move.shadowWaveSpec.radiusX,
+      maxY: move.shadowWaveSpec.radiusY,
+      requiresFacing: false,
+    };
+  }
+  if (move.shadowStaffBuffSpec) {
+    return {
+      minX: 0,
+      maxX: 1200,
+      maxY: 320,
+      requiresFacing: false,
+    };
+  }
+  if (move.shadowCrossPierceSpec) {
+    return {
+      minX: 0,
+      maxX: move.shadowCrossPierceSpec.maxRangeX,
+      maxY: 220,
+      requiresFacing: false,
+    };
+  }
+  if (move.shadowSpiralBurstSpec) {
+    return {
+      minX: 0,
+      maxX: move.shadowSpiralBurstSpec.maxRadiusX,
+      maxY: move.shadowSpiralBurstSpec.maxRadiusY,
+      requiresFacing: false,
+    };
+  }
   if (move.starOrbitSpec) {
     return {
       minX: 0,
@@ -290,11 +346,12 @@ export function computeAiInput(state: GameState, playerId: PlayerId = 1): InputF
   const dirToTarget: -1 | 1 = dx >= 0 ? 1 : -1;
   const isFacingTarget = ai.facing === dirToTarget;
 
-  // 判定当前 AI 是否处于远程形态（恬溪常态、北笙、朝凪猫猫）
+  // 判定当前 AI 是否处于远程形态（恬溪常态、北笙、朝凪猫猫、琴吹未月）
   const isRangedStyle =
     (ai.config.visualStyle === 'tianxi' && ai.formFrames <= 0) ||
     ai.config.visualStyle === 'beisheng' ||
-    ai.config.visualStyle === 'maomao';
+    ai.config.visualStyle === 'maomao' ||
+    ai.config.visualStyle === 'weiyue';
 
   const s1Move = getFighterMove(ai, 'skill1');
   const s2Move = getFighterMove(ai, 'skill2');

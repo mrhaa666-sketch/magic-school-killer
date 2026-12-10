@@ -1035,6 +1035,133 @@ function enhanceYunxiangPose(p: RigPose, f: Fighter, state: GameState): RigPose 
   return q;
 }
 
+function enhanceWeiyuePose(p: RigPose, f: Fighter, state: GameState): RigPose {
+  const q: RigPose = { ...p };
+  const gf = state.frame;
+  const sf = f.stateFrame;
+  const hasStaff = f.buffs.some((b) => b.id === 'shadow_staff');
+
+  if (f.state === 'idle') {
+    q.rootY = Math.sin(gf * 0.085) * 2.2;
+    q.bodyLean = 2 * DEG + Math.sin(gf * 0.06) * 1.2 * DEG;
+    q.headTilt = -2 * DEG;
+    q.backShoulder = -14 * DEG;
+    q.backElbow = 16 * DEG;
+    q.frontShoulder = hasStaff ? 28 * DEG : 12 * DEG;
+    q.frontElbow = hasStaff ? 34 * DEG : 18 * DEG;
+    q.expression = 'calm';
+  } else if (f.state === 'move') {
+    const stride = Math.sin(gf * 0.28);
+    q.bodyLean = 9 * DEG;
+    q.rootY = -Math.abs(stride) * 3.2;
+    q.frontHip = stride * 24 * DEG;
+    q.backHip = -stride * 24 * DEG;
+    q.frontKnee = Math.max(0, -stride) * 22 * DEG + 6 * DEG;
+    q.backKnee = Math.max(0, stride) * 22 * DEG + 6 * DEG;
+    q.frontShoulder = hasStaff ? 32 * DEG : -stride * 18 * DEG;
+    q.frontElbow = hasStaff ? 32 * DEG : 16 * DEG;
+    q.backShoulder = stride * 18 * DEG - 8 * DEG;
+    q.expression = 'calm';
+  } else if (f.state === 'guard') {
+    q.bodyLean = -5 * DEG;
+    q.frontShoulder = 68 * DEG;
+    q.frontElbow = 26 * DEG;
+    q.backShoulder = 24 * DEG;
+    q.backElbow = 38 * DEG;
+    q.expression = 'focused';
+  } else if (f.state === 'attack' && f.currentSkill) {
+    const sk = f.currentSkill;
+    q.expression = 'focused';
+    if (sk === 'atk1') {
+      // 1A：侧身轻抬指尖，身后涌出黑影雾气
+      const t = easeOutCubic(Math.min(1, sf / 8));
+      q.bodyLean = lerp(-2 * DEG, 8 * DEG, t);
+      q.frontShoulder = lerp(24 * DEG, 78 * DEG, t);
+      q.frontElbow = lerp(42 * DEG, 12 * DEG, t);
+      q.backShoulder = lerp(-12 * DEG, -38 * DEG, t);
+    } else if (sk === 'atk2') {
+      // 2A：身侧凝影成剑斜挥斩出
+      if (sf < 6) {
+        const t = easeOutCubic(sf / 6);
+        q.bodyLean = lerp(0, -10 * DEG, t);
+        q.frontShoulder = lerp(20 * DEG, 128 * DEG, t);
+        q.frontElbow = lerp(20 * DEG, 36 * DEG, t);
+      } else {
+        const t = easeOutCubic(Math.min(1, (sf - 6) / 8));
+        q.bodyLean = lerp(-10 * DEG, 16 * DEG, t);
+        q.frontShoulder = lerp(128 * DEG, 22 * DEG, t);
+        q.frontElbow = lerp(36 * DEG, 8 * DEG, t);
+        q.backShoulder = -32 * DEG;
+      }
+    } else if (sk === 'atk3' || sk === 'airAtk') {
+      // 3A：抬手上指，头顶压迫感引落黑影斜坠
+      const t = easeOutCubic(Math.min(1, sf / 8));
+      q.bodyLean = lerp(-4 * DEG, 6 * DEG, t);
+      q.frontShoulder = lerp(40 * DEG, 136 * DEG, t);
+      q.frontElbow = lerp(32 * DEG, 10 * DEG, t);
+      q.backShoulder = -22 * DEG;
+      q.headTilt = -6 * DEG;
+    } else if (sk === 'atk4') {
+      // 4A：优雅旋身张臂，五影环绕周身
+      const t = easeInOutQuad(Math.min(1, sf / 14));
+      q.bodyLean = Math.sin(t * Math.PI) * -8 * DEG;
+      q.rootY = -Math.sin(t * Math.PI) * 7;
+      q.frontShoulder = lerp(30 * DEG, 98 * DEG, t);
+      q.frontElbow = 16 * DEG;
+      q.backShoulder = lerp(-15 * DEG, -76 * DEG, t);
+      q.backElbow = 18 * DEG;
+    } else if (sk === 'atk5') {
+      // 5A：先微伏蓄力，再猛然双臂外展掀起黑影巨浪
+      if (sf < 8) {
+        const t = easeOutCubic(sf / 8);
+        q.rootY = lerp(0, 8, t);
+        q.bodyLean = lerp(0, 14 * DEG, t);
+        q.frontShoulder = lerp(20 * DEG, 42 * DEG, t);
+        q.frontElbow = 64 * DEG;
+        q.backShoulder = lerp(0, 34 * DEG, t);
+        q.backElbow = 64 * DEG;
+      } else {
+        const t = easeOutCubic(Math.min(1, (sf - 8) / 8));
+        q.rootY = lerp(8, -6, t);
+        q.bodyLean = lerp(14 * DEG, -8 * DEG, t);
+        q.frontShoulder = lerp(42 * DEG, 114 * DEG, t);
+        q.frontElbow = lerp(64 * DEG, 12 * DEG, t);
+        q.backShoulder = lerp(34 * DEG, -84 * DEG, t);
+        q.backElbow = 14 * DEG;
+      }
+    } else if (sk === 'skill1') {
+      // 技能 1：高举右手凝聚暗月影法杖
+      const t = easeOutCubic(Math.min(1, sf / 9));
+      q.rootY = -Math.sin(t * Math.PI) * 5;
+      q.bodyLean = -5 * DEG;
+      q.frontShoulder = lerp(28 * DEG, 124 * DEG, t);
+      q.frontElbow = lerp(30 * DEG, 18 * DEG, t);
+      q.backShoulder = -24 * DEG;
+    } else if (sk === 'skill2') {
+      // 技能 2：双指交叉收束后拉爆 X 形影刺
+      const t = easeOutCubic(Math.min(1, sf / 10));
+      q.bodyLean = lerp(-4 * DEG, 10 * DEG, t);
+      q.frontShoulder = lerp(74 * DEG, 102 * DEG, t);
+      q.frontElbow = lerp(62 * DEG, 18 * DEG, t);
+      q.backShoulder = lerp(48 * DEG, -42 * DEG, t);
+    } else if (sk === 'skill3') {
+      // 技能 3：微浮空张开双臂，风衣猎猎飞舞
+      const t = easeOutCubic(Math.min(1, sf / 12));
+      q.rootY = -12 * Math.sin(Math.min(1, sf / 28) * Math.PI);
+      q.bodyLean = -10 * DEG * t;
+      q.headTilt = -8 * DEG * t;
+      q.frontShoulder = lerp(30 * DEG, 126 * DEG, t);
+      q.frontElbow = 14 * DEG;
+      q.backShoulder = lerp(-10 * DEG, -96 * DEG, t);
+      q.backElbow = 16 * DEG;
+    }
+  } else if (f.state === 'hitstun' || f.state === 'launched' || f.state === 'knockdown' || f.state === 'ko') {
+    q.expression = 'hurt';
+  }
+
+  return q;
+}
+
 function computePose(f: Fighter, state: GameState): RigPose {
   const raw = computePoseRaw(f, state);
   if (f.config.visualStyle === 'beisheng') return enhanceBeishengPose(raw, f, state);
@@ -1045,6 +1172,7 @@ function computePose(f: Fighter, state: GameState): RigPose {
   if (f.config.visualStyle === 'huihuiku') return enhanceHuihuikuPose(raw, f, state);
   if (f.config.visualStyle === 'gumi') return enhanceGumiPose(raw, f, state);
   if (f.config.visualStyle === 'yunxiang') return enhanceYunxiangPose(raw, f, state);
+  if (f.config.visualStyle === 'weiyue') return enhanceWeiyuePose(raw, f, state);
   return raw;
 }
 
@@ -7197,6 +7325,510 @@ function drawYunxiangFatCat(
   ctx.restore();
 }
 
+function drawWeiyueFighter(
+  ctx: CanvasRenderingContext2D,
+  f: Fighter,
+  state: GameState,
+): void {
+  const frame = state.frame;
+  const pose = computePose(f, state);
+  const blinkAlpha = f.invincibleFrames > 0 && frame % 6 < 3 ? 0.45 : 1;
+  const hasStaff =
+    f.buffs.some((b) => b.id === 'shadow_staff') ||
+    (f.state === 'attack' && f.currentSkill === 'skill1' && f.stateFrame >= 6);
+  const inDomain = f.domainFrames > 0;
+  const wind = Math.sin(frame * 0.11 + f.id) * 4 + (f.vx * f.facing) * -1.4 + (f.state === 'attack' ? -5 : 0);
+
+  // 三视图精确配色
+  const HAIR = '#EFE0C6';
+  const HAIR_SHADE = '#D6BE9B';
+  const HAIR_HI = '#FFF8EB';
+  const SKIN = '#FAF0EC';
+  const SKIN_SHADE = '#E7CEC7';
+  const EYE = '#8B4A5B';
+  const COAT = '#5C4942';
+  const COAT_DARK = '#42332E';
+  const COAT_LIGHT = '#755F56';
+  const DRESS = '#1C1B22';
+  const DRESS_SHADE = '#121118';
+  const BOOT = '#2D2220';
+  const INK = '#14121B';
+  const PURPLE = '#9D6BF0';
+  const VIOLET = '#7C3AED';
+
+  ctx.save();
+  ctx.globalAlpha = blinkAlpha;
+  ctx.translate(f.x, f.y - f.z);
+  ctx.scale(f.facing, 1);
+
+  // 完挡反击金光 / 黄保 / 霸体 / 领域底环
+  if (f.perfectGuardWindowFrames > 0) {
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, -72, 54 + Math.sin(frame * 0.8) * 3, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  if (f.yellowProtected) {
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(0, -68, 42, 66, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  if (f.superArmorFrames > 0) {
+    ctx.strokeStyle = '#9D6BF0';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(0, -68, 46, 70, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  if (inDomain || hasStaff) {
+    const pulse = 0.25 + 0.12 * Math.sin(frame * 0.14);
+    ctx.save();
+    ctx.globalAlpha = pulse;
+    const aura = ctx.createRadialGradient(0, -68, 12, 0, -68, inDomain ? 76 : 58);
+    aura.addColorStop(0, 'rgba(124, 58, 237, 0.55)');
+    aura.addColorStop(0.6, 'rgba(20, 18, 27, 0.35)');
+    aura.addColorStop(1, 'rgba(20, 18, 27, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, -68, inDomain ? 76 : 58, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 高挑御姐骨骼点（脚底 y=0，总高约 132px）
+  const hipX = pose.rootX;
+  const hipY = -70 + pose.rootY;
+  const thighLen = 36;
+  const shinLen = 35;
+  const torsoLen = 36;
+  const upperArmLen = 23;
+  const foreArmLen = 22;
+
+  const shoulderX = hipX + Math.sin(pose.bodyLean) * torsoLen;
+  const shoulderY = hipY - Math.cos(pose.bodyLean) * torsoLen;
+  const headX = shoulderX + Math.sin(pose.bodyLean + pose.headTilt) * 16;
+  const headY = shoulderY - Math.cos(pose.bodyLean + pose.headTilt) * 16;
+
+  // 双腿解算
+  const legPos = (hipA: number, kneeA: number, ox: number) => {
+    const kx = hipX + ox + Math.sin(hipA) * thighLen;
+    const ky = hipY + Math.cos(hipA) * thighLen;
+    const fx = kx + Math.sin(hipA - kneeA) * shinLen;
+    const fy = ky + Math.cos(hipA - kneeA) * shinLen;
+    return { kx, ky, fx, fy };
+  };
+  const backLeg = legPos(pose.backHip, pose.backKnee, -5);
+  const frontLeg = legPos(pose.frontHip, pose.frontKnee, 5);
+
+  // 双臂解算
+  const armPos = (shA: number, elA: number, ox: number) => {
+    const sx = shoulderX + ox;
+    const sy = shoulderY + 4;
+    const ex = sx + Math.sin(shA) * upperArmLen;
+    const ey = sy + Math.cos(shA) * upperArmLen;
+    const hx = ex + Math.sin(shA + elA) * foreArmLen;
+    const hy = ey + Math.cos(shA + elA) * foreArmLen;
+    return { sx, sy, ex, ey, hx, hy };
+  };
+  const backArm = armPos(pose.backShoulder, pose.backElbow, -6);
+  const frontArm = armPos(pose.frontShoulder, pose.frontElbow, 6);
+
+  // 1. 后层香槟金大波浪外翻长卷发（蓬松大卷+外翻发尾）
+  ctx.save();
+  ctx.fillStyle = HAIR_SHADE;
+  ctx.beginPath();
+  ctx.moveTo(headX - 12, headY - 10);
+  ctx.bezierCurveTo(
+    headX - 30 + wind * 0.5,
+    headY + 12,
+    headX - 34 + wind * 1.1,
+    headY + 42,
+    headX - 18 + wind * 1.3,
+    headY + 66,
+  );
+  ctx.quadraticCurveTo(headX - 28 + wind * 1.5, headY + 56, headX - 36 + wind * 1.4, headY + 44);
+  ctx.quadraticCurveTo(headX - 10 + wind * 0.9, headY + 72, headX + 8 + wind * 0.7, headY + 62);
+  ctx.bezierCurveTo(
+    headX + 20 + wind * 0.5,
+    headY + 44,
+    headX + 18,
+    headY + 14,
+    headX + 10,
+    headY - 10,
+  );
+  ctx.closePath();
+  ctx.fill();
+
+  // 后层蓬松主金发波浪
+  ctx.fillStyle = HAIR;
+  ctx.beginPath();
+  ctx.moveTo(headX - 10, headY - 12);
+  ctx.bezierCurveTo(
+    headX - 26 + wind * 0.4,
+    headY + 14,
+    headX - 26 + wind * 0.9,
+    headY + 38,
+    headX - 12 + wind * 1.2,
+    headY + 58,
+  );
+  // 外翻大卷发尾
+  ctx.quadraticCurveTo(headX - 24 + wind * 1.4, headY + 52, headX - 28 + wind * 1.3, headY + 40);
+  ctx.quadraticCurveTo(headX - 6 + wind * 0.9, headY + 64, headX + 12 + wind * 0.5, headY + 52);
+  ctx.quadraticCurveTo(headX + 22 + wind * 0.4, headY + 34, headX + 12, headY - 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // 2. 后层及踝摩卡棕长风衣大摆
+  ctx.save();
+  ctx.fillStyle = COAT_DARK;
+  ctx.beginPath();
+  ctx.moveTo(shoulderX - 10, shoulderY + 4);
+  ctx.lineTo(hipX - 13, hipY + 2);
+  ctx.quadraticCurveTo(hipX - 26 + wind * 1.1, hipY + 34, hipX - 32 + wind * 1.5, -10);
+  ctx.lineTo(hipX + 14 + wind * 0.5, -12);
+  ctx.quadraticCurveTo(hipX + 12, hipY + 28, hipX + 10, hipY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // 3. 后臂（摩卡棕风衣袖 + 手）
+  ctx.save();
+  ctx.strokeStyle = COAT_DARK;
+  ctx.lineWidth = 9;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(backArm.sx, backArm.sy);
+  ctx.lineTo(backArm.ex, backArm.ey);
+  ctx.lineTo(backArm.hx, backArm.hy);
+  ctx.stroke();
+  ctx.fillStyle = SKIN_SHADE;
+  ctx.beginPath();
+  ctx.arc(backArm.hx, backArm.hy, 4.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 4. 双腿与深棕短靴
+  const drawLeg = (leg: { kx: number; ky: number; fx: number; fy: number }, isBack: boolean) => {
+    ctx.save();
+    // 裸露小腿（过膝长裙下摆与短靴之间）
+    ctx.strokeStyle = isBack ? SKIN_SHADE : SKIN;
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(leg.kx, leg.ky);
+    ctx.lineTo(leg.fx, leg.fy - 8);
+    ctx.stroke();
+    // 深棕短靴
+    ctx.strokeStyle = isBack ? '#201816' : BOOT;
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(leg.fx - (leg.fx - leg.kx) * 0.34, leg.fy - 18);
+    ctx.lineTo(leg.fx, leg.fy - 2);
+    ctx.stroke();
+    ctx.fillStyle = isBack ? '#201816' : BOOT;
+    ctx.beginPath();
+    ctx.ellipse(leg.fx + 4, leg.fy - 2, 8.5, 4.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+  drawLeg(backLeg, true);
+  drawLeg(frontLeg, false);
+
+  // 5. 黑色高腰过膝长裙 + 黑色修身针织高领内搭
+  ctx.save();
+  ctx.fillStyle = DRESS;
+  ctx.beginPath();
+  ctx.moveTo(hipX - 10, hipY - 2);
+  ctx.lineTo(hipX + 10, hipY - 2);
+  ctx.quadraticCurveTo(hipX + 16 + wind * 0.2, hipY + 26, hipX + 18 + wind * 0.35, -18);
+  ctx.quadraticCurveTo(hipX + wind * 0.4, -14, hipX - 17 + wind * 0.6, -18);
+  ctx.quadraticCurveTo(hipX - 14 + wind * 0.3, hipY + 24, hipX - 10, hipY - 2);
+  ctx.closePath();
+  ctx.fill();
+  // 裙摆暗褶
+  ctx.strokeStyle = DRESS_SHADE;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(hipX - 3, hipY + 4);
+  ctx.lineTo(hipX - 6 + wind * 0.4, -17);
+  ctx.moveTo(hipX + 5, hipY + 4);
+  ctx.lineTo(hipX + 8 + wind * 0.3, -17);
+  ctx.stroke();
+
+  // 黑色高领上衣躯干
+  ctx.fillStyle = DRESS;
+  ctx.beginPath();
+  ctx.moveTo(shoulderX - 11, shoulderY + 2);
+  ctx.lineTo(shoulderX + 11, shoulderY + 2);
+  ctx.lineTo(hipX + 9, hipY + 2);
+  ctx.lineTo(hipX - 9, hipY + 2);
+  ctx.closePath();
+  ctx.fill();
+  // 高领领口
+  ctx.fillStyle = '#24222C';
+  ctx.fillRect(shoulderX - 5.5, shoulderY - 6, 11, 9);
+  ctx.restore();
+
+  // 6. 摩卡棕及踝长款双排扣风衣（前开襟两片长摆 + 大翻领 + 肩袢 + 纽扣）
+  ctx.save();
+  // 左侧（后侧）开襟前摆
+  ctx.fillStyle = COAT;
+  ctx.beginPath();
+  ctx.moveTo(shoulderX - 12, shoulderY + 2);
+  ctx.lineTo(shoulderX - 3, shoulderY + 12);
+  ctx.lineTo(hipX - 5, hipY + 4);
+  ctx.quadraticCurveTo(hipX - 14 + wind * 0.6, hipY + 34, hipX - 24 + wind * 1.15, -12);
+  ctx.lineTo(hipX - 30 + wind * 1.3, -14);
+  ctx.quadraticCurveTo(hipX - 20 + wind * 0.7, hipY + 26, hipX - 11, hipY + 1);
+  ctx.closePath();
+  ctx.fill();
+
+  // 右侧（前侧）开襟前摆
+  ctx.fillStyle = COAT;
+  ctx.beginPath();
+  ctx.moveTo(shoulderX + 4, shoulderY + 12);
+  ctx.lineTo(shoulderX + 13, shoulderY + 2);
+  ctx.lineTo(hipX + 12, hipY + 2);
+  ctx.quadraticCurveTo(hipX + 22 + wind * 0.4, hipY + 32, hipX + 26 + wind * 0.6, -13);
+  ctx.lineTo(hipX + 13 + wind * 0.4, -12);
+  ctx.quadraticCurveTo(hipX + 12 + wind * 0.25, hipY + 26, hipX + 6, hipY + 4);
+  ctx.closePath();
+  ctx.fill();
+
+  // 大翻领（左/右）
+  ctx.fillStyle = COAT_LIGHT;
+  ctx.beginPath();
+  ctx.moveTo(shoulderX - 12, shoulderY + 1);
+  ctx.lineTo(shoulderX - 2, shoulderY + 15);
+  ctx.lineTo(shoulderX - 15, shoulderY + 16);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(shoulderX + 13, shoulderY + 1);
+  ctx.lineTo(shoulderX + 4, shoulderY + 15);
+  ctx.lineTo(shoulderX + 16, shoulderY + 15);
+  ctx.closePath();
+  ctx.fill();
+
+  // 肩袢 + 风衣纽扣
+  ctx.fillStyle = COAT_DARK;
+  ctx.fillRect(shoulderX - 13, shoulderY - 1, 8, 3);
+  ctx.fillRect(shoulderX + 6, shoulderY - 1, 8, 3);
+  ctx.beginPath();
+  ctx.arc(hipX + 9, hipY - 10, 1.8, 0, Math.PI * 2);
+  ctx.arc(hipX + 9, hipY + 2, 1.8, 0, Math.PI * 2);
+  ctx.arc(hipX + 10, hipY + 14, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 7. 头部（冷艳御姐脸 + 暗酒红细长眼 + 香槟金偏分斜刘海与垂落大卷鬓发）
+  ctx.save();
+  ctx.translate(headX, headY);
+  ctx.rotate(pose.headTilt * 0.65);
+
+  // 颈部阴影与瓜子脸
+  ctx.fillStyle = SKIN;
+  ctx.beginPath();
+  ctx.moveTo(-9, -6);
+  ctx.quadraticCurveTo(-10, 8, 1, 13);
+  ctx.quadraticCurveTo(11, 8, 10, -6);
+  ctx.arc(0, -6, 10, 0, Math.PI, true);
+  ctx.closePath();
+  ctx.fill();
+
+  // 冷艳暗酒红御姐眼眸
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.ellipse(4.5, 0.5, 4.1, 2.3, -0.06, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = EYE;
+  ctx.beginPath();
+  ctx.ellipse(5.0, 0.6, 2.4, 2.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#2B111A';
+  ctx.beginPath();
+  ctx.arc(5.3, 0.7, 1.1, 0, Math.PI * 2);
+  ctx.fill();
+  // 瞳孔高光与冷艳上眼线
+  ctx.fillStyle = '#FFF5F7';
+  ctx.beginPath();
+  ctx.arc(4.2, -0.2, 0.85, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#3A2329';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(0.2, -0.8);
+  ctx.quadraticCurveTo(4.8, -2.5, 9.2, -0.4);
+  ctx.stroke();
+  // 淡唇线
+  ctx.strokeStyle = pose.expression === 'hurt' ? '#B96B78' : '#CFA0A8';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(1.5, 7.6);
+  ctx.quadraticCurveTo(3.5, 8.2, 5.2, 7.5);
+  ctx.stroke();
+
+  // 蓬松头顶金发 + 偏分斜刘海 + 两侧长卷鬓发
+  ctx.fillStyle = HAIR;
+  ctx.beginPath();
+  ctx.arc(0, -6, 12.5, Math.PI * 0.9, Math.PI * 2.12);
+  ctx.lineTo(13, -1);
+  // 斜刘海扫过眉梢
+  ctx.quadraticCurveTo(7, -1, 2, -6);
+  ctx.quadraticCurveTo(4, 2, 11, 2);
+  ctx.quadraticCurveTo(1, 3, -3, -5);
+  ctx.quadraticCurveTo(-7, 2, -12, 2);
+  ctx.closePath();
+  ctx.fill();
+
+  // 脸侧两缕大波浪长鬓发
+  ctx.beginPath();
+  ctx.moveTo(-10, -5);
+  ctx.bezierCurveTo(-15, 10, -14 + wind * 0.3, 24, -7 + wind * 0.5, 34);
+  ctx.quadraticCurveTo(-11 + wind * 0.3, 22, -7, 4);
+  ctx.closePath();
+  ctx.fill();
+
+  // 天使环高光
+  ctx.strokeStyle = HAIR_HI;
+  ctx.lineWidth = 1.6;
+  ctx.globalAlpha = 0.72;
+  ctx.beginPath();
+  ctx.arc(0, -11, 8.5, Math.PI * 1.15, Math.PI * 1.85);
+  ctx.stroke();
+  ctx.restore();
+
+  // 8. 前臂（摩卡棕风衣袖 + 袖扣 + 手掌）
+  ctx.save();
+  ctx.strokeStyle = COAT;
+  ctx.lineWidth = 9.5;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(frontArm.sx, frontArm.sy);
+  ctx.lineTo(frontArm.ex, frontArm.ey);
+  ctx.lineTo(frontArm.hx, frontArm.hy);
+  ctx.stroke();
+  // 袖口深棕扣饰
+  ctx.strokeStyle = COAT_DARK;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(frontArm.hx - (frontArm.hx - frontArm.ex) * 0.2, frontArm.hy - (frontArm.hy - frontArm.ey) * 0.2);
+  ctx.lineTo(frontArm.hx - (frontArm.hx - frontArm.ex) * 0.1, frontArm.hy - (frontArm.hy - frontArm.ey) * 0.1);
+  ctx.stroke();
+  ctx.fillStyle = SKIN;
+  ctx.beginPath();
+  ctx.arc(frontArm.hx, frontArm.hy, 4.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 9. 影法杖（1 技激活 10s 期间握持在右手，顶端悬浮暗月光核）
+  if (hasStaff) {
+    ctx.save();
+    ctx.translate(frontArm.hx, frontArm.hy);
+    const staffAngle =
+      f.state === 'attack' ? -0.35 + Math.sin(frame * 0.25) * 0.08 : -0.22 + Math.sin(frame * 0.08) * 0.04;
+    ctx.rotate(staffAngle);
+    // 墨黑紫边修长杖身
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, 36);
+    ctx.lineTo(0, -56);
+    ctx.stroke();
+    ctx.strokeStyle = PURPLE;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(0, 30);
+    ctx.lineTo(0, -54);
+    ctx.stroke();
+    // 顶端弯月托环
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, -66, 12, Math.PI * 0.18, Math.PI * 1.45);
+    ctx.stroke();
+    ctx.strokeStyle = PURPLE;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0, -66, 12, Math.PI * 0.18, Math.PI * 1.45);
+    ctx.stroke();
+    // 悬浮暗月光核
+    const corePulse = 5.5 + Math.sin(frame * 0.22) * 1.4;
+    const coreGrad = ctx.createRadialGradient(0, -66, 1, 0, -66, corePulse * 2.4);
+    coreGrad.addColorStop(0, '#F5F3FF');
+    coreGrad.addColorStop(0.4, PURPLE);
+    coreGrad.addColorStop(0.75, 'rgba(124, 58, 237, 0.35)');
+    coreGrad.addColorStop(1, 'rgba(20, 18, 27, 0)');
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.arc(0, -66, corePulse * 2.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(0, -66, corePulse * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 10. 2A 挥斩凝影长剑与墨黑紫边斩弧
+  if (f.state === 'attack' && f.currentSkill === 'atk2' && f.stateFrame >= 4 && f.stateFrame <= 15) {
+    const t = (f.stateFrame - 4) / 11;
+    ctx.save();
+    ctx.globalAlpha = 1 - t * 0.65;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 14 * (1 - t * 0.45);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(14, -72, 58, -1.25 + t * 0.5, 0.65 + t * 0.45);
+    ctx.stroke();
+    ctx.strokeStyle = PURPLE;
+    ctx.lineWidth = 4 * (1 - t * 0.4);
+    ctx.beginPath();
+    ctx.arc(14, -72, 62, -1.2 + t * 0.5, 0.7 + t * 0.45);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 11. 格挡：凝聚多层弧形墨黑紫纹黑影屏障
+  if (f.state === 'guard') {
+    const isPerfect = f.guardHoldFrames <= PERFECT_GUARD_FRAMES;
+    ctx.save();
+    ctx.translate(36, -68);
+    // 暗影屏障主体
+    const shieldGrad = ctx.createRadialGradient(-10, 0, 8, 6, 0, 56);
+    shieldGrad.addColorStop(0, 'rgba(20, 18, 27, 0.12)');
+    shieldGrad.addColorStop(0.65, 'rgba(20, 18, 27, 0.72)');
+    shieldGrad.addColorStop(1, isPerfect ? 'rgba(253, 224, 71, 0.92)' : 'rgba(157, 107, 240, 0.88)');
+    ctx.fillStyle = shieldGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 22, 54, 0, -Math.PI * 0.52, Math.PI * 0.52);
+    ctx.closePath();
+    ctx.fill();
+    // 外沿暗紫/完挡金光护边
+    ctx.strokeStyle = isPerfect ? '#FDE047' : PURPLE;
+    ctx.lineWidth = isPerfect ? 4.5 : 3.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 22, 54, 0, -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.stroke();
+    // 内层旋转暗纹弧
+    ctx.strokeStyle = VIOLET;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(-4, 0, 14, 42, 0, -Math.PI * 0.42 + Math.sin(frame * 0.25) * 0.1, Math.PI * 0.42);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
 export function drawProceduralFighter(
   ctx: CanvasRenderingContext2D,
   f: Fighter,
@@ -7204,6 +7836,10 @@ export function drawProceduralFighter(
 ): void {
   if (f.config.visualStyle === 'yunxiang') {
     drawYunxiangFatCat(ctx, f, state);
+    return;
+  }
+  if (f.config.visualStyle === 'weiyue') {
+    drawWeiyueFighter(ctx, f, state);
     return;
   }
   const frame = state.frame;

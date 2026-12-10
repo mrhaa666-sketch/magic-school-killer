@@ -5,6 +5,7 @@ import { HUIHUIKU_CHARACTER } from './characters/huihuiku';
 import { MAOMAO_CHARACTER } from './characters/maomao';
 import { MIYA_CHARACTER } from './characters/miya';
 import { TIANXI_CHARACTER } from './characters/tianxi';
+import { WEIYUE_CHARACTER } from './characters/weiyue';
 import { YUNXIANG_CHARACTER } from './characters/yunxiang';
 import { FPS, MAX_HP } from './constants';
 import type { BasicAttackId, CharacterConfig, Fighter, SkillId, SkillMove } from './types';
@@ -26,6 +27,7 @@ export type CharacterPresetId =
   | 'huihuiku'
   | 'gumi'
   | 'yunxiang'
+  | 'weiyue'
   | 'saku'
   | 'rin';
 
@@ -43,6 +45,7 @@ export const CHARACTER_PRESETS: Record<CharacterPresetId, CharacterConfig> = {
   huihuiku: HUIHUIKU_CHARACTER,
   gumi: GUMI_CHARACTER,
   yunxiang: YUNXIANG_CHARACTER,
+  weiyue: WEIYUE_CHARACTER,
   saku: {
     id: 'saku',
     name: '天宫 朔',
@@ -130,6 +133,7 @@ export const CHARACTER_LIST: CharacterConfig[] = [
   CHARACTER_PRESETS.huihuiku,
   CHARACTER_PRESETS.gumi,
   CHARACTER_PRESETS.yunxiang,
+  CHARACTER_PRESETS.weiyue,
   CHARACTER_PRESETS.saku,
   CHARACTER_PRESETS.rin,
 ];

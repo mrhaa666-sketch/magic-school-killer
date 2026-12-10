@@ -3392,3 +3392,364 @@ export function emitDomainClashShatter(
     });
   }
 }
+
+// ============================================================
+// 琴吹未月（weiyue）专属黑影流体粒子发射器
+// ============================================================
+const WEIYUE_INK = '#14121B';
+const WEIYUE_DEEP = '#241B35';
+const WEIYUE_VIOLET = '#7C3AED';
+const WEIYUE_GLOW = '#9D6BF0';
+const WEIYUE_LILAC = '#DDD6FE';
+const WEIYUE_PALETTE = [WEIYUE_INK, WEIYUE_INK, WEIYUE_DEEP, WEIYUE_VIOLET, WEIYUE_GLOW];
+const pickWeiyue = (): string => WEIYUE_PALETTE[(Math.random() * WEIYUE_PALETTE.length) | 0];
+
+/** 1A 身后黑影雾气涌出 / 飞行拖尾 / 影法杖追踪尾焰 */
+export function emitWeiyueShadowMist(
+  x: number,
+  y: number,
+  facing: number,
+  isHoming = false,
+  count = 5,
+): void {
+  for (let i = 0; i < count; i++) {
+    spawn({
+      shape: i % 3 === 0 ? 'mist' : i % 2 === 0 ? 'dot' : 'streak',
+      x: x + rand(-10, 10),
+      y: y + rand(-10, 10),
+      vx: -facing * rand(0.6, 2.8) + rand(-0.8, 0.8),
+      vy: rand(-1.2, 0.8),
+      gravity: -0.02,
+      drag: 0.93,
+      life: rand(14, 26),
+      size0: i % 3 === 0 ? rand(9, 16) : rand(3, 6.5),
+      size1: i % 3 === 0 ? 2 : 0.4,
+      color: isHoming && i % 2 === 0 ? WEIYUE_GLOW : pickWeiyue(),
+      alpha: isHoming ? 0.88 : 0.76,
+    });
+  }
+}
+
+/** 2A 黑影剑气挥斩墨迹与紫芒尾迹 */
+export function emitWeiyueBladeTrail(
+  x: number,
+  y: number,
+  facing: number,
+  isHoming = false,
+): void {
+  for (let i = 0; i < 4; i++) {
+    spawn({
+      shape: i === 0 ? 'streak' : i === 1 ? 'mist' : 'shard',
+      x: x + rand(-8, 8),
+      y: y + rand(-16, 16),
+      vx: -facing * rand(2.0, 5.2),
+      vy: rand(-1.4, 1.4),
+      gravity: 0.04,
+      drag: 0.92,
+      life: rand(12, 22),
+      size0: i === 1 ? rand(10, 15) : rand(3.5, 7),
+      size1: 0.6,
+      color: isHoming && i % 2 === 0 ? WEIYUE_LILAC : pickWeiyue(),
+      alpha: 0.85,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.25, 0.25),
+    });
+  }
+}
+
+/** 3A 上方黑影斜坠砸地溅射 */
+export function emitWeiyueSkyDrop(x: number, y: number, facing: number): void {
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 20,
+    size0: 88,
+    size1: 12,
+    color: WEIYUE_GLOW,
+    alpha: 0.85,
+    ringAspect: 0.36,
+  });
+  for (let i = 0; i < 18; i++) {
+    const a = rand(0, Math.PI * 2);
+    const spd = rand(2.4, 8.6);
+    spawn({
+      shape: i % 3 === 0 ? 'mist' : i % 2 === 0 ? 'shard' : 'streak',
+      x: x + rand(-16, 16) - facing * rand(0, 14),
+      y: y - rand(0, 32),
+      vx: Math.cos(a) * spd,
+      vy: -rand(2.0, 7.2),
+      gravity: 0.28,
+      drag: 0.94,
+      life: rand(16, 30),
+      size0: i % 3 === 0 ? rand(10, 16) : rand(4, 8),
+      size1: 1,
+      color: i % 4 === 0 ? WEIYUE_LILAC : pickWeiyue(),
+      alpha: 0.9,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.3, 0.3),
+    });
+  }
+}
+
+/** 5A 中心黑影巨浪扩散爆发 */
+export function emitWeiyueWaveBurst(x: number, y: number): void {
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 24,
+    size0: 195,
+    size1: 18,
+    color: WEIYUE_VIOLET,
+    alpha: 0.92,
+    ringAspect: 0.42,
+  });
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 18,
+    size0: 145,
+    size1: 10,
+    color: WEIYUE_LILAC,
+    alpha: 0.75,
+    ringAspect: 0.42,
+  });
+  for (let i = 0; i < 32; i++) {
+    const a = (i / 32) * Math.PI * 2 + rand(-0.08, 0.08);
+    const spd = rand(5.0, 12.5);
+    spawn({
+      shape: i % 3 === 0 ? 'mist' : i % 2 === 0 ? 'streak' : 'shard',
+      x: x + Math.cos(a) * 18,
+      y: y + Math.sin(a) * 8,
+      vx: Math.cos(a) * spd,
+      vy: Math.sin(a) * spd * 0.42 - rand(0.6, 2.8),
+      gravity: 0.08,
+      drag: 0.93,
+      life: rand(18, 32),
+      size0: i % 3 === 0 ? rand(12, 20) : rand(4.5, 9),
+      size1: 1.2,
+      color: i % 5 === 0 ? WEIYUE_LILAC : pickWeiyue(),
+      alpha: 0.92,
+      rot: a,
+      spin: rand(-0.22, 0.22),
+    });
+  }
+}
+
+/** 技能 1 影法杖凝聚与周身暗月飘尘 */
+export function emitWeiyueStaffAura(x: number, y: number, burst = false): void {
+  if (burst) {
+    spawn({
+      shape: 'ring',
+      x,
+      y,
+      life: 22,
+      size0: 78,
+      size1: 10,
+      color: WEIYUE_GLOW,
+      alpha: 0.9,
+      ringAspect: 0.92,
+    });
+  }
+  const n = burst ? 20 : 2;
+  for (let i = 0; i < n; i++) {
+    const a = rand(0, Math.PI * 2);
+    const spd = burst ? rand(2.2, 6.8) : rand(0.3, 1.2);
+    spawn({
+      shape: i % 3 === 0 ? 'diamond' : i % 2 === 0 ? 'mist' : 'dot',
+      x: x + rand(-18, 18),
+      y: y + rand(-24, 18),
+      vx: Math.cos(a) * spd,
+      vy: Math.sin(a) * spd - (burst ? 1.2 : 0.9),
+      gravity: -0.02,
+      drag: 0.94,
+      life: burst ? rand(18, 30) : rand(14, 24),
+      size0: i % 3 === 0 ? rand(4, 7.5) : rand(5, 11),
+      size1: 0.6,
+      color: i % 2 === 0 ? WEIYUE_GLOW : WEIYUE_INK,
+      alpha: 0.85,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.18, 0.18),
+    });
+  }
+}
+
+/** 技能 2 影刺十字 X 形穿刺爆发 */
+export function emitWeiyueCrossPierce(x: number, y: number): void {
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 22,
+    size0: 112,
+    size1: 14,
+    color: WEIYUE_GLOW,
+    alpha: 0.92,
+    ringAspect: 0.44,
+  });
+  for (let i = 0; i < 28; i++) {
+    const diag = i % 2 === 0 ? 1 : -1;
+    const spd = rand(4.5, 11.5);
+    spawn({
+      shape: i % 3 === 0 ? 'shard' : i % 2 === 0 ? 'streak' : 'mist',
+      x: x + rand(-22, 22),
+      y: y - rand(8, 72),
+      vx: diag * spd * rand(0.65, 1.05),
+      vy: -spd * rand(0.55, 0.95),
+      gravity: 0.18,
+      drag: 0.94,
+      life: rand(18, 32),
+      size0: i % 3 === 0 ? rand(6, 11) : rand(4, 9),
+      size1: 0.8,
+      color: i % 5 === 0 ? WEIYUE_LILAC : pickWeiyue(),
+      alpha: 0.94,
+      rot: diag * 0.78,
+      spin: rand(-0.2, 0.2),
+    });
+  }
+}
+
+/** 技能 3 螺旋黑影池蔓延气泡 + 终结冲天爆裂 */
+export function emitWeiyueSpiralPool(
+  x: number,
+  y: number,
+  rx: number,
+  ry: number,
+  progress: number,
+): void {
+  const count = progress > 0.75 ? 4 : 2;
+  for (let i = 0; i < count; i++) {
+    const angle = progress * Math.PI * 10 + i * 2.1 + rand(-0.3, 0.3);
+    const r = Math.sqrt(rand(0.15, 1.0));
+    const px = x + Math.cos(angle) * rx * r;
+    const py = y + Math.sin(angle) * ry * r;
+    spawn({
+      shape: i % 2 === 0 ? 'mist' : 'dot',
+      x: px,
+      y: py,
+      vx: rand(-0.6, 0.6),
+      vy: -rand(1.2, 3.4),
+      gravity: -0.04,
+      drag: 0.95,
+      life: rand(14, 24),
+      size0: i % 2 === 0 ? rand(8, 15) : rand(3, 6),
+      size1: 0.8,
+      color: i % 2 === 0 ? WEIYUE_INK : WEIYUE_GLOW,
+      alpha: 0.84,
+    });
+  }
+}
+
+export function emitWeiyueSpiralErupt(x: number, y: number, rx = 240, ry = 110): void {
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 28,
+    size0: rx * 1.15,
+    size1: 24,
+    color: WEIYUE_GLOW,
+    alpha: 0.94,
+    ringAspect: 0.44,
+  });
+  for (let i = 0; i < 44; i++) {
+    const a = rand(0, Math.PI * 2);
+    const r = Math.sqrt(rand(0.05, 1.0));
+    const px = x + Math.cos(a) * rx * r;
+    const py = y + Math.sin(a) * ry * r;
+    spawn({
+      shape: i % 3 === 0 ? 'streak' : i % 2 === 0 ? 'shard' : 'mist',
+      x: px,
+      y: py,
+      vx: Math.cos(a) * rand(0.8, 3.2),
+      vy: -rand(9.5, 20.5),
+      gravity: 0.22,
+      drag: 0.96,
+      life: rand(22, 38),
+      size0: i % 3 === 0 ? rand(5, 10) : rand(9, 17),
+      size1: 1.2,
+      color: i % 5 === 0 ? WEIYUE_LILAC : pickWeiyue(),
+      alpha: 0.95,
+      rot: -Math.PI * 0.5,
+      spin: rand(-0.18, 0.18),
+    });
+  }
+}
+
+/** 领域触手穿刺/拍击碎墨爆发 */
+export function emitWeiyueTentacleStrike(x: number, y: number, isSlap: boolean): void {
+  spawn({
+    shape: 'ring',
+    x,
+    y,
+    life: 20,
+    size0: isSlap ? 105 : 84,
+    size1: 12,
+    color: isSlap ? WEIYUE_VIOLET : WEIYUE_GLOW,
+    alpha: 0.88,
+    ringAspect: 0.42,
+  });
+  for (let i = 0; i < 20; i++) {
+    const a = rand(0, Math.PI * 2);
+    spawn({
+      shape: i % 3 === 0 ? 'mist' : i % 2 === 0 ? 'streak' : 'shard',
+      x: x + rand(-24, 24),
+      y: y - rand(4, 48),
+      vx: isSlap ? rand(-10.5, 10.5) : Math.cos(a) * rand(2.2, 6.2),
+      vy: isSlap ? -rand(1.5, 5.5) : -rand(5.5, 13.5),
+      gravity: 0.24,
+      drag: 0.94,
+      life: rand(16, 28),
+      size0: i % 3 === 0 ? rand(10, 16) : rand(4, 8.5),
+      size1: 0.8,
+      color: i % 4 === 0 ? WEIYUE_LILAC : pickWeiyue(),
+      alpha: 0.9,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.25, 0.25),
+    });
+  }
+}
+
+/** 影蚀 debuff 目标周身缠绕暗紫影蚀碎雾 */
+export function emitWeiyueCorrodeAura(x: number, y: number): void {
+  spawn({
+    shape: Math.random() < 0.5 ? 'mist' : 'diamond',
+    x: x + rand(-24, 24),
+    y: y - rand(14, 92),
+    vx: rand(-0.6, 0.6),
+    vy: -rand(0.5, 1.4),
+    gravity: -0.01,
+    drag: 0.95,
+    life: rand(16, 26),
+    size0: rand(4.5, 9),
+    size1: 0.8,
+    color: Math.random() < 0.55 ? WEIYUE_GLOW : WEIYUE_INK,
+    alpha: 0.78,
+    rot: rand(0, Math.PI * 2),
+    spin: rand(-0.15, 0.15),
+  });
+}
+
+/** 深影蚀月领域环境飘尘与冷月碎影 */
+export function emitWeiyueDomainAmbient(stageWidth: number, stageHeight: number): void {
+  for (let i = 0; i < 2; i++) {
+    spawn({
+      shape: i === 0 ? 'mist' : 'diamond',
+      x: rand(40, stageWidth - 40),
+      y: rand(120, stageHeight - 40),
+      vx: rand(-0.7, 0.7),
+      vy: -rand(0.6, 1.8),
+      gravity: -0.01,
+      drag: 0.98,
+      life: rand(30, 54),
+      size0: i === 0 ? rand(12, 22) : rand(3, 5.5),
+      size1: 1,
+      color: i === 0 ? WEIYUE_INK : WEIYUE_GLOW,
+      alpha: i === 0 ? 0.32 : 0.65,
+      rot: rand(0, Math.PI * 2),
+      spin: rand(-0.08, 0.08),
+    });
+  }
+}

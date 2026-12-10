@@ -17,7 +17,7 @@ export type FighterStateName =
 export type BasicAttackId = 'atk1' | 'atk2' | 'atk3' | 'atk4' | 'atk5';
 export type SkillId = BasicAttackId | 'airAtk' | 'skill1' | 'skill2' | 'skill3';
 
-export type BuffId = 'wind_mark' | 'atk_up' | 'fracture' | 'burn' | 'milk_soak';
+export type BuffId = 'wind_mark' | 'atk_up' | 'fracture' | 'burn' | 'milk_soak' | 'shadow_corrode' | 'shadow_staff';
 export type BuffKind = 'buff' | 'debuff';
 
 export interface BuffModifiers {
@@ -410,6 +410,70 @@ export interface SkillMove {
     hitCooldownFrames: number;
     maxLifeFrames: number;
   };
+  // 琴吹未月专属声明式扩展：1A 身后黑影雾气 / 3A 上方斜坠击落 / 4A 五影环射 / 5A 中心黑影巨浪 / 1技影法杖 / 2技X形穿刺 / 3技螺旋地爆
+  shadowAutoAimSpec?: {
+    spawnFrame: number;
+    behindOffsetX: number;
+    offsetZ: number;
+    speed: number;
+    width: number;
+    height: number;
+    depthY: number;
+    lifeFrames: number;
+  };
+  shadowSkyDropSpec?: {
+    spawnFrame: number;
+    maxRangeX: number;
+    maxRangeY: number;
+    radiusX: number;
+    radiusY: number;
+    fallbackOffsetX: number;
+  };
+  shadowOrbitFiveSpec?: {
+    spawnFrame: number;
+    count: number;
+    damage: number;
+    flatEnergyGain: number;
+    orbitFrames: number;
+    staggerFrames: number;
+    orbitRadius: number;
+    launchSpeed: number;
+    lifeFrames: number;
+  };
+  shadowWaveSpec?: {
+    triggerFrame: number;
+    radiusX: number;
+    radiusY: number;
+  };
+  shadowStaffBuffSpec?: {
+    triggerFrame: number;
+    durationFrames: number;
+  };
+  shadowCrossPierceSpec?: {
+    spawnFrame: number;
+    warningLeadFrames: number;
+    damage: number;
+    radiusX: number;
+    radiusY: number;
+    hitstun: number;
+    knockbackX: number;
+    launchZ: number;
+    protectionGain: number;
+    maxRangeX: number;
+  };
+  shadowSpiralBurstSpec?: {
+    triggerFrame: number;
+    durationFrames: number;
+    maxRadiusX: number;
+    maxRadiusY: number;
+    dotDamagePerSecond: number;
+    dotIntervalFrames: number;
+    burstDamage: number;
+    burstHitstun: number;
+    burstKnockbackX: number;
+    burstLaunchZ: number;
+    burstProtectionGain: number;
+  };
 }
 
 export interface DualGuardSpec {
@@ -422,7 +486,7 @@ export interface DualGuardSpec {
 
 export interface DomainSpec {
   name: string;
-  kind?: 'cat_claw' | 'star_nebula' | 'spatial_rift';
+  kind?: 'cat_claw' | 'star_nebula' | 'spatial_rift' | 'shadow_moon';
   energyCost: number;
   durationFrames: number;
   weakenedDurationFrames: number;
@@ -498,7 +562,7 @@ export interface CharacterConfig {
   // 独立领域技配置（如泷泽辰「领域·猫野大行军」）
   domainSkill?: DomainSpec;
   // 视觉主题标识（用于渲染角色专属外观与技能特效）
-  visualStyle?: 'default' | 'beisheng' | 'tianxi' | 'chen' | 'miya' | 'maomao' | 'huihuiku' | 'gumi' | 'yunxiang';
+  visualStyle?: 'default' | 'beisheng' | 'tianxi' | 'chen' | 'miya' | 'maomao' | 'huihuiku' | 'gumi' | 'yunxiang' | 'weiyue';
   skillNames: {
     skill1: string;
     skill2: string;
@@ -546,7 +610,10 @@ export type ProjectileVisual =
   | 'leaf_orb'
   | 'tree_leaf'
   | 'spatial_slash'
-  | 'cat_ball';
+  | 'cat_ball'
+  | 'shadow_mist'
+  | 'shadow_blade'
+  | 'shadow_orbit';
 
 export interface Projectile {
   id: number;
@@ -606,6 +673,13 @@ export interface Projectile {
   };
   /** 半追踪转向强度（如绘绘骷 3 技万叶古树飞叶：飞行中柔和偏向目标，但仍可瞬步/走位躲避） */
   homingStrength?: number;
+  /** 未月影法杖追踪参数：最大单帧转向弧度（可被瞬步甩开）与亮紫尾焰标记 */
+  homingMaxTurnRate?: number;
+  isShadowHoming?: boolean;
+  /** 未月 4A 五影环射：环绕结束后直接瞄准敌人射出 */
+  orbitTargetAim?: boolean;
+  /** 独立固定回能覆盖（如未月 4A 每条黑影 0.4 能） */
+  flatEnergyGainOverride?: number;
   /** 空间斩专属：斩线倾角（弧度）、斩线长度、同批次封顶伤害 */
   slashAngle?: number;
   slashLength?: number;
@@ -662,7 +736,16 @@ export interface WarningZone {
   maxTimer: number;
   damage: number;
   color: string;
-  kind?: 'boss_bomb' | 'cat_claw' | 'star_meteor' | 'nebula_giant_star' | 'star_orbit_seed' | 'root_spike';
+  kind?:
+    | 'boss_bomb'
+    | 'cat_claw'
+    | 'star_meteor'
+    | 'nebula_giant_star'
+    | 'star_orbit_seed'
+    | 'root_spike'
+    | 'shadow_cross'
+    | 'shadow_tentacle_pierce'
+    | 'shadow_tentacle_slap';
   noStun?: boolean;
   isRainbow?: boolean;
   hitstun?: number;
@@ -711,6 +794,15 @@ export type EffectKind =
   | 'catExplosion'
   | 'domainClashPulse'
   | 'domainClashShatter'
+  | 'shadowMistBurst'
+  | 'shadowSkyDrop'
+  | 'shadowWaveBurst'
+  | 'shadowStaffSummon'
+  | 'shadowCrossPierce'
+  | 'shadowSpiralErupt'
+  | 'shadowTentaclePierce'
+  | 'shadowTentacleSlap'
+  | 'shadowDomainBurst'
   | 'floatingText';
 
 export interface EffectEvent {
@@ -771,11 +863,12 @@ export interface Fighter {
   formFrames: number;
   maxFormFrames: number;
 
-  // 独立领域技与失爪虚弱期状态（如泷泽辰「领域·猫野大行军」/ 朝凪猫猫「领域展开·星云迸发」）
+  // 独立领域技与失爪虚弱期状态（如泷泽辰「领域·猫野大行军」/ 朝凪猫猫「领域展开·星云迸发」/ 琴吹未月「领域展开·深影蚀月」）
   domainFrames: number;
   maxDomainFrames: number;
   domainTickTimer: number;
   domainCooldownFrames: number;
+  domainTentacleToggle: boolean;
   weakenedFrames: number;
   maxWeakenedFrames: number;
 
@@ -875,6 +968,27 @@ export interface Fighter {
   counter3AWindowFrames: number;
 }
 
+export interface ShadowSpiralPool {
+  id: number;
+  owner: PlayerId;
+  x: number;
+  y: number;
+  currentRadiusX: number;
+  currentRadiusY: number;
+  maxRadiusX: number;
+  maxRadiusY: number;
+  remainingFrames: number;
+  maxFrames: number;
+  dotDamagePerTick: number;
+  dotIntervalFrames: number;
+  dotTimer: number;
+  burstDamage: number;
+  burstHitstun: number;
+  burstKnockbackX: number;
+  burstLaunchZ: number;
+  burstProtectionGain: number;
+}
+
 export interface GameState {
   frame: number;
   matchRule: MatchRule;
@@ -889,6 +1003,7 @@ export interface GameState {
   summons: SummonEntity[];
   warningZones: WarningZone[];
   spatialSlashes: SpatialSlashLine[];
+  shadowPools: ShadowSpiralPool[];
   effects: EffectEvent[];
   domainClash: DomainClashState | null;
   nextEntityId: number;
