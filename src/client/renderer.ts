@@ -1631,6 +1631,7 @@ export function renderGame(
   state: GameState,
   options: RenderOptions,
 ): void {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.save();
 
   if (state.screenShake > 0.2) {
@@ -4288,7 +4289,6 @@ function drawProjectile(
     const scaleX = p.catSquashAxis === 'x' ? 1 - sqT * 0.28 : 1 + sqT * 0.24;
     const scaleY = p.catSquashAxis === 'y' ? 1 - sqT * 0.28 : 1 + sqT * 0.24;
 
-    ctx.save();
     ctx.scale(scaleX, scaleY);
     ctx.rotate(p.catRollAngle ?? 0);
 
