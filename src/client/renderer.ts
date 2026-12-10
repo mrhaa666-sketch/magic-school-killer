@@ -4203,7 +4203,6 @@ function drawProjectile(
   if (p.visual === 'shadow_mist' || p.visual === 'shadow_blade' || p.visual === 'shadow_orbit') {
     const angle = Math.atan2(p.vy ?? 0, p.vx || p.facing);
     const isHoming = Boolean(p.isShadowHoming);
-    ctx.save();
     ctx.rotate(angle);
 
     // 影法杖激活期：亮紫追踪尾焰
