@@ -247,7 +247,7 @@ export class PveProgressionSystem {
     const tryLoad = (exts: string[]) => {
       if (exts.length === 0) return;
       const [ext, ...rest] = exts;
-      const url = `${import.meta.env.BASE_URL}portraits/${charId}.${ext}?v=2`;
+      const url = `${import.meta.env.BASE_URL}portraits/${charId}.${ext}?v=3`;
       const probe = new Image();
       probe.onload = () => {
         imgEl.src = url;
